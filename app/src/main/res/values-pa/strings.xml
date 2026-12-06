@@ -43,7 +43,7 @@
     <string name="ar_no_routes">ਅਜੇ ਕੋਈ ਰੂਟ ਉਪਲਬਧ ਨਹੀਂ। ਬਾਅਦ ਵਿੱਚ ਕੋਸ਼ਿਸ਼ ਕਰੋ।</string>
     <string name="correction_route">ਰੂਟ ਵਿੱਚ ਸੁਧਾਰ</string>
     <string name="book_bus">ਬੱਸ ਆਪਰੇਟਰ</string>
-    <string name="community_operator_phone_consent">ਮੈਂ ਸਹਿਮਤ ਹਾਂ ਕਿ ਮੇਰਾ ਨੰਬਰ ਐਪ ਦੇ ਵਰਤੋਂਕਾਰਾਂ ਨੂੰ ਜਨਤਕ ਤੌਰ 'ਤੇ ਦਿਖਾਇਆ ਜਾਵੇਗਾ।</string>
+    <string name="community_operator_phone_consent">ਮੈਂ ਸਹਿਮਤ ਹਾਂ ਕਿ ਮੇਰਾ ਨੰਬਰ ਐਪ ਦੇ ਵਰਤੋਂਕਾਰਾਂ ਨੂੰ ਜਨਤਕ ਰੂਪ ਵਿੱਚ ਦਿਖਾਇਆ ਜਾਵੇਗਾ।</string>
     <string name="community_operator_phone_consent_required">ਅੱਗੇ ਵਧਣ ਲਈ ਸਹਿਮਤੀ ਦਿਓ।</string>
     <string name="bus_type">ਬੱਸ ਦੀ ਕਿਸਮ</string>
     <string name="seat_type">ਸੀਟਾਂ ਦੀ ਕਿਸਮ</string>
