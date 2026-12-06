@@ -413,12 +413,27 @@ class CommunityRequestActivity : AppCompatActivity() {
             setPadding(dp(16), dp(16), dp(16), dp(16))
         }
         fieldInCard(contactInner, "phone", getString(R.string.community_operator_mobile), getString(R.string.community_operator_mobile), getColor(R.color.colorAccent), isPhone = true)
+        val phoneConsent = CheckBox(this).apply {
+            text = getString(R.string.community_operator_phone_consent)
+            textSize = 13f
+            typeface = fontUi
+            setTextColor(getColor(R.color.textSecondary))
+            buttonTintList = ColorStateList.valueOf(getColor(R.color.colorAccent))
+            setPadding(0, dp(4), 0, dp(8))
+        }
+        contactInner.addView(phoneConsent, LinearLayout.LayoutParams(-1, -2).apply {
+            bottomMargin = dp(8)
+        })
         fieldInCard(contactInner, "whatsapp", getString(R.string.community_whatsapp_optional), getString(R.string.community_whatsapp_optional), getColor(R.color.colorTertiary), isPhone = true)
         fieldInCard(contactInner, "details", getString(R.string.community_other_info), getString(R.string.community_other_info), getColor(R.color.colorPrimary), multiLine = true)
         contactCard.addView(contactInner)
         root.addView(contactCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(18) })
 
         button(getString(R.string.community_add_bus_submit)) {
+            if (!phoneConsent.isChecked) {
+                toast(getString(R.string.community_operator_phone_consent_required))
+                return@button
+            }
             val service = value("service_name")
             val location = value("location")
             val phone = digits(value("phone"))

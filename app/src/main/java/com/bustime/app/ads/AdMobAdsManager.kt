@@ -26,6 +26,7 @@ import com.google.android.gms.ads.MobileAds
 import com.google.android.gms.ads.appopen.AppOpenAd
 import com.google.android.gms.ads.interstitial.InterstitialAd
 import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback
+import com.google.android.gms.ads.nativead.MediaView
 import com.google.android.gms.ads.nativead.NativeAd
 import com.google.android.gms.ads.nativead.NativeAdView
 import com.google.android.ump.ConsentRequestParameters
@@ -373,6 +374,21 @@ object AdMobAdsManager {
             setTextColor(0xFF526174.toInt())
             setTypeface(typeface, Typeface.BOLD)
         })
+        // Google MediaView renders either the native image asset or the advertiser's video.
+        // Ads without media keep the compact text-only layout (no empty media placeholder).
+        ad.mediaContent?.let {
+            val mediaView = MediaView(context).apply {
+                imageScaleType = ImageView.ScaleType.CENTER_CROP
+            }
+            adView.mediaView = mediaView
+            column.addView(
+                mediaView,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(180)).apply {
+                    topMargin = dp(8)
+                    bottomMargin = dp(4)
+                }
+            )
+        }
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL

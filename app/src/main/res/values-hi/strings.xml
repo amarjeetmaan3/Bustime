@@ -42,7 +42,9 @@
     <string name="ar_not_set">ऑनलाइन भेजने की सुविधा अभी चालू नहीं है</string>
     <string name="ar_no_routes">अभी कोई रूट उपलब्ध नहीं है। बाद में कोशिश करें।</string>
     <string name="correction_route">रूट में सुधार</string>
-    <string name="book_bus">बस बुक करें</string>
+    <string name="book_bus">बस ऑपरेटर</string>
+    <string name="community_operator_phone_consent">मैं सहमत हूँ कि मेरा नंबर ऐप यूज़र्स को सार्वजनिक रूप से दिखाया जाएगा।</string>
+    <string name="community_operator_phone_consent_required">आगे बढ़ने के लिए सहमति दें।</string>
     <string name="bus_type">बस का प्रकार</string>
     <string name="seat_type">सीटों का प्रकार</string>
     <string name="operator_location">बस की लोकेशन</string>

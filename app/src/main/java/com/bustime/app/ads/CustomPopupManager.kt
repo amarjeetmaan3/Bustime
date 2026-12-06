@@ -142,7 +142,7 @@ object CustomPopupManager {
         val targetKind = config.optString("target_kind", "route").ifBlank { "route" }
         val targetId = config.optString("target_id").ifBlank { config.optString("route_id") }
         val defaultLabel = when (targetKind) {
-            "operator" -> "Book Bus"
+            "operator" -> "Bus Operators"
             "route" -> "Check Route"
             else -> "Learn more"
         }
