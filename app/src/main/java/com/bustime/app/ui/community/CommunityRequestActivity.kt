@@ -2,6 +2,7 @@ package com.bustime.app.ui.community
 
 import android.app.TimePickerDialog
 import android.content.Context
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
@@ -82,6 +83,7 @@ class CommunityRequestActivity : AppCompatActivity() {
         val screenTitle = when (mode) {
             "correction" -> getString(R.string.community_title_correction)
             "bus_operator" -> getString(R.string.community_title_bus)
+            "delete_data" -> getString(R.string.community_title_delete_data)
             else -> getString(R.string.community_title_feedback)
         }
         title = screenTitle
@@ -119,7 +121,7 @@ class CommunityRequestActivity : AppCompatActivity() {
             maxLines = 1
         })
         tvTopSubtitle = TextView(this).apply {
-            text = getString(R.string.community_review_notice)
+            text = if (mode == "delete_data") getString(R.string.community_delete_data_intro) else getString(R.string.community_review_notice)
             textSize = 12f
             typeface = fontUi
             setTextColor(getColor(R.color.topBarSubtext))
@@ -149,6 +151,7 @@ class CommunityRequestActivity : AppCompatActivity() {
         when (mode) {
             "correction" -> loadCorrectionForm()
             "bus_operator" -> busOperatorForm()
+            "delete_data" -> dataDeletionForm()
             else -> feedbackForm()
         }
     }
@@ -237,6 +240,14 @@ class CommunityRequestActivity : AppCompatActivity() {
             root.addView(detailsCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(18) })
 
             button(getString(R.string.community_submit_route_correction)) { submitCorrection() }
+            button(getString(R.string.community_request_route_deletion)) {
+                startActivity(Intent(this@CommunityRequestActivity, CommunityRequestActivity::class.java).apply {
+                    putExtra("mode", "delete_data")
+                    putExtra("deletion_type", "Route")
+                    putExtra("deletion_reference", route.id)
+                    putExtra("deletion_label", label)
+                })
+            }
             loadStopsFor(route)
         }
     }
@@ -459,6 +470,88 @@ class CommunityRequestActivity : AppCompatActivity() {
                 .put("whatsapp", digits(value("whatsapp")).takeIf { it.isNotBlank() } ?: JSONObject.NULL)
                 .put("details", value("details").takeIf { it.isNotBlank() } ?: JSONObject.NULL)
             sendRequests(listOf(body), "bus_operator_submissions", getString(R.string.community_bus_submitted))
+        }
+    }
+
+    private fun dataDeletionForm() {
+        val language = LanguageHelper.current()
+        val presetType = intent.getStringExtra("deletion_type").orEmpty()
+        val presetReference = intent.getStringExtra("deletion_reference").orEmpty()
+        val presetLabel = intent.getStringExtra("deletion_label").orEmpty()
+        val isContextual = presetType.isNotBlank()
+        addHeroCard(
+            iconRes = R.drawable.ic_privacy_shield,
+            title = getString(R.string.community_title_delete_data),
+            subtitle = getString(R.string.community_delete_data_intro)
+        )
+        val card = createSurfaceCard()
+        val inner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+        }
+        val typeOptions = when (language) {
+            "hi" -> listOf("रूट", "बस ऑपरेटर", "अन्य सबमिट किया गया डेटा")
+            "pa" -> listOf("ਰੂਟ", "ਬੱਸ ਓਪਰੇਟਰ", "ਹੋਰ ਭੇਜਿਆ ਡਾਟਾ")
+            else -> listOf("Route", "Bus Operator", "Other submitted data")
+        }
+        val typeSpinner = spinnerInCard(inner, getString(R.string.community_delete_data_type), typeOptions, "deletion_type")
+        val selectedTypeIndex = when (presetType) {
+            "Route" -> 0
+            "Bus Operator" -> 1
+            else -> 2
+        }
+        if (isContextual) {
+            typeSpinner.setSelection(selectedTypeIndex)
+            typeSpinner.isEnabled = false
+        }
+        val referenceInput = fieldInCard(inner, "deletion_reference",
+            getString(R.string.community_delete_data_reference),
+            getString(R.string.community_delete_data_reference_hint), getColor(R.color.colorPrimary))
+        val displayReference = when {
+            presetReference.isNotBlank() && presetLabel.isNotBlank() -> "$presetLabel (ID: $presetReference)"
+            presetReference.isNotBlank() -> presetReference
+            else -> presetLabel
+        }
+        if (isContextual && displayReference.isNotBlank()) {
+            referenceInput.setText(displayReference)
+            referenceInput.isEnabled = false
+        }
+        fieldInCard(inner, "deletion_details",
+            getString(R.string.community_delete_data_details),
+            getString(R.string.community_delete_data_details_hint),
+            getColor(R.color.colorPrimary), multiLine = true)
+        fieldInCard(inner, "contact", getString(R.string.community_mobile_required),
+            getString(R.string.ar_phone_hint), getColor(R.color.colorAccent), isPhone = true)
+        card.addView(inner)
+        root.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(18) })
+        button(getString(R.string.community_delete_data_submit)) {
+            val type = if (isContextual) presetType else when (spinners["deletion_type"]?.selectedItemPosition ?: 2) {
+                0 -> "Route"
+                1 -> "Bus Operator"
+                else -> "Other submitted data"
+            }
+            val reference = if (isContextual) displayReference else value("deletion_reference")
+            val details = value("deletion_details")
+            val phone = digits(value("contact"))
+            if (phone.length !in 10..13) {
+                toast(getString(R.string.community_enter_valid_mobile))
+                return@button
+            }
+            if (reference.isBlank() && details.isBlank()) {
+                toast(getString(R.string.community_delete_data_missing))
+                return@button
+            }
+            val message = buildString {
+                append("Data type: ").append(type)
+                if (reference.isNotBlank()) append("\nReference: ").append(reference)
+                if (details.isNotBlank()) append("\nDetails: ").append(details)
+            }
+            val body = JSONObject()
+                .put("category", "Delete my data")
+                .put("related_route", reference.takeIf { it.isNotBlank() } ?: JSONObject.NULL)
+                .put("message", message)
+                .put("contact", phone)
+            sendRequests(listOf(body), "feedback_submissions", getString(R.string.community_delete_data_sent))
         }
     }
 

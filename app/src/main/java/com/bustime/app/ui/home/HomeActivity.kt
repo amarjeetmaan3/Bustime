@@ -56,9 +56,6 @@ class HomeActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_home)
         AdMobAdsManager.attachBanner(this, findViewById(R.id.startioMainBanner), "main")
-        AdMobAdsManager.maybeShowAppOpen(this) {
-            com.bustime.app.ads.CustomPopupManager.showLocalSponsorshipAd(this)
-        }
         scheduleBackgroundDataSync()
         AnalyticsHelper.logFirstInstall(this)
         AnalyticsHelper.logAppOpened(this)
@@ -80,6 +77,9 @@ class HomeActivity : AppCompatActivity() {
                 R.id.action_feedback -> {
                     startActivity(android.content.Intent(this, com.bustime.app.ui.community.CommunityRequestActivity::class.java).putExtra("mode", "feedback")); true
                 }
+                R.id.action_my_data_privacy -> {
+                    startActivity(Intent(this, com.bustime.app.ui.community.CommunityRequestActivity::class.java).putExtra("mode", "delete_data")); true
+                }
                 R.id.action_privacy_policy -> {
                     startActivity(android.content.Intent(this, com.bustime.app.ui.privacy.PrivacyPolicyActivity::class.java)); true
                 }
@@ -88,6 +88,9 @@ class HomeActivity : AppCompatActivity() {
         }
 
         if (savedInstanceState == null) {
+            AdMobAdsManager.runLaunchAdCycle(this) {
+                com.bustime.app.ads.CustomPopupManager.showLocalSponsorshipAd(this)
+            }
             replaceFragment(BusFragment())
         }
     }

@@ -1,5 +1,6 @@
 package com.bustime.app.ui.bookbus
 
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
@@ -61,6 +62,7 @@ class BusOperatorDetailActivity : AppCompatActivity() {
         val location = intent.getStringExtra("location").orEmpty().trim()
         val extraDetails = intent.getStringExtra("details").orEmpty().trim()
         val phone = intent.getStringExtra("phone").orEmpty().trim()
+        val operatorId = intent.getStringExtra("operator_id").orEmpty().trim()
         val whatsapp = intent.getStringExtra("whatsapp").orEmpty().ifBlank { phone }.trim()
         title = getString(R.string.bb_detail_title)
 
@@ -233,6 +235,23 @@ class BusOperatorDetailActivity : AppCompatActivity() {
             isEnabled = phone.isNotBlank() || whatsapp.isNotBlank()
             setOnClickListener { ContactActions.whatsapp(this@BusOperatorDetailActivity, whatsapp) }
         }, LinearLayout.LayoutParams(-1, dp(54)))
+
+        root.addView(MaterialButton(this).apply {
+            text = getString(R.string.community_request_operator_deletion)
+            isAllCaps = false
+            typeface = Typeface.create(bodyFont, Typeface.BOLD)
+            cornerRadius = dp(14)
+            setTextColor(tonalText)
+            backgroundTintList = ColorStateList.valueOf(tonalBg)
+            setOnClickListener {
+                startActivity(Intent(this@BusOperatorDetailActivity, com.bustime.app.ui.community.CommunityRequestActivity::class.java).apply {
+                    putExtra("mode", "delete_data")
+                    putExtra("deletion_type", "Bus Operator")
+                    putExtra("deletion_reference", operatorId)
+                    putExtra("deletion_label", serviceName + if (location.isNotBlank()) " · $location" else "")
+                })
+            }
+        }, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(12) })
 
         // Match Taxi/Auto: open the company details first, then show the remotely managed warning
         // automatically over the page. Once it closes, the booking number and contact buttons remain visible.

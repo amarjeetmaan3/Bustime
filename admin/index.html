@@ -1679,7 +1679,7 @@ var adConfig = {
   my:{enabled:false,category:'general',poster_url:'',start_date:'',end_date:'',close_delay:3,
     route_id:'',target_kind:'route',target_id:'',call_enabled:false,phone:'',link_enabled:false,url:'',link_label:'Learn more',check_route_enabled:false,cta_label:'Check Route'},
   admob:{banner_unit_id:'ca-app-pub-9324657457517005/7394786506',native_unit_id:'ca-app-pub-9324657457517005/8108725074',interstitial_unit_id:'ca-app-pub-9324657457517005/4031994670',app_open_unit_id:'ca-app-pub-9324657457517005/1629192619',banner_enabled:true,main_banner_enabled:true,book_bus_banner_enabled:true,
-    native_enabled:true,results_native_enabled:true,fullscreen_enabled:true,app_open_enabled:true,bus_every:4,fullscreen_every:5,app_open_every:1,night_start_hour:20,night_end_hour:6}
+    native_enabled:true,results_native_enabled:true,fullscreen_enabled:true,app_open_enabled:true,bus_every:4,fullscreen_every:5,app_open_every:1,launch_cycle_every:3,night_start_hour:20,night_end_hour:6}
 };
 function adEscape(v){return esc(v==null?'':String(v));}
 var adTargetCache={routes:[],operators:[]};
@@ -1732,8 +1732,8 @@ function viewAdvertisement(){
     '<div class="ad-field"><label>Native Ad Unit ID</label><input id="ad_native_unit_id" value="'+adEscape(c.native_unit_id)+'" placeholder="ca-app-pub-XXXXXXXXXXXXXXXX/NNNNNNNNNN"></div>'+
     '<div class="ad-field"><label>Interstitial Ad Unit ID</label><input id="ad_interstitial_unit_id" value="'+adEscape(c.interstitial_unit_id)+'" placeholder="ca-app-pub-XXXXXXXXXXXXXXXX/NNNNNNNNNN"></div></div>'+
     '<div class="ad-subhead">App Open ads</div><div class="ad-grid">'+
-    '<div><label class="ad-check"><input id="ad_app_open_enabled" type="checkbox"'+adChecked(c.app_open_enabled)+'> Enable App Open ads</label><p class="muted ad-help">Only shown when the app is opened between the night start and end times.</p></div>'+
-    '<div class="ad-field"><label>Show every this many app opens</label><input id="ad_app_open_every" type="number" min="1" max="20" value="'+adEscape(c.app_open_every||1)+'"></div></div>'+
+    '<div><label class="ad-check"><input id="ad_app_open_enabled" type="checkbox"'+adChecked(c.app_open_enabled)+'> Enable App Open ads</label><p class="muted ad-help">AdMob App Open is only eligible inside the configured night window.</p></div>'+
+    '<div class="ad-field"><label>Show AdMob on every Nth app open</label><input id="ad_launch_cycle_every" type="number" min="1" max="20" value="'+adEscape(c.launch_cycle_every||3)+'"><p class="muted ad-help">For 3: Custom Popup may show on opens 1 and 2; only AdMob is attempted on open 3. Then the cycle repeats. If AdMob is unavailable, the third slot stays empty.</p></div></div>'+
     '<div class="ad-subhead">Banner ads</div><div class="ad-grid">'+
     '<div><label class="ad-check"><input id="ad_banner_enabled" type="checkbox"'+adChecked(c.banner_enabled)+'> Enable Banner format</label><p class="muted ad-help">Master switch for all banner placements.</p></div>'+
     '<div><label class="ad-check"><input id="ad_main_banner_enabled" type="checkbox"'+adChecked(c.main_banner_enabled)+'> Main screen bottom banner</label><label class="ad-check"><input id="ad_book_bus_banner_enabled" type="checkbox"'+adChecked(c.book_bus_banner_enabled)+'> Book Bus screen banner</label></div></div>'+
@@ -2069,7 +2069,7 @@ function viewCommunity(mode) {
     if (mode === 'feedback') return x._kind === 'feedback';
     return communitySection === 'all' || x._kind === communitySection;
   }
-  var html = '<div class="toolbar"><span class="grow muted">' + esc(mode === 'bus' ? 'Review Add Your Bus submissions. Manual operator management is in Operator Directory.' : mode === 'busDirectory' ? 'Manage published bus operators separately from submitted requests.' : mode === 'corrections' ? 'Route correction requests only.' : mode === 'feedback' ? 'General feedback and suggestions.' : 'Requests grouped by category.') + '</span><button class="btn" data-act="community-refresh">Refresh</button>' + (sbToken ? '<button class="btn" data-act="sb-logout">Sign out</button>' : '') + '</div>';
+  var html = '<div class="toolbar"><span class="grow muted">' + esc(mode === 'bus' ? 'Review Add Your Bus submissions. Manual operator management is in Operator Directory.' : mode === 'busDirectory' ? 'Manage published bus operators separately from submitted requests.' : mode === 'corrections' ? 'Route correction requests only.' : mode === 'feedback' ? 'General feedback, suggestions and data deletion requests.' : 'Requests grouped by category.') + '</span><button class="btn" data-act="community-refresh">Refresh</button>' + (sbToken ? '<button class="btn" data-act="sb-logout">Sign out</button>' : '') + '</div>';
   if (!mode) html += '<div class="chips">' + sections.map(function(p){return '<button class="btn '+(communitySection===p[0]?'primary':'')+'" data-act="community-section" data-section="'+p[0]+'">'+p[1]+' ('+((community[p[0]]||[]).length)+')</button>';}).join('') + '</div>';
   if (community._failed && community._failed.length) html = '<div class="card" style="border-color:#c0392b"><b>Some tables failed to load:</b><br>' + community._failed.map(esc).join('<br>') + '<br><span class="muted">Tables failed to load: ' + community._failed.map(esc).join(', ') + '. Check the error and refresh.</span></div>' + html;
   if (mode !== 'busDirectory') {
@@ -2101,12 +2101,16 @@ function viewCommunity(mode) {
     } else if (x._kind === 'busSubmissions') {    } else if (x._kind === 'busSubmissions') {
       details = '<p><b>Bus service / company:</b> '+esc(x.service_name||x.operator_name||'-')+'</p><p><b>Bus types:</b> '+esc(Array.isArray(x.bus_types)?x.bus_types.join(' · '):'-')+'</p><p><b>Operating location:</b> '+esc(x.location||'-')+'</p><p><b>Booking phone:</b> '+esc(x.phone)+' · <b>WhatsApp:</b> '+esc(x.whatsapp||'-')+'</p><p>'+esc(x.details||'')+'</p>';
     } else {
-      details = '<p><b>'+esc(x.category)+'</b> · Route '+esc(x.related_route||'-')+'</p><p>'+esc(x.message)+'</p><p class="muted">Contact: '+esc(x.contact||'-')+'</p>';
+      var deletionRequest = x._kind === 'feedback' && String(x.category||'').toLowerCase() === 'delete my data';
+       details = deletionRequest
+         ? '<p><b>Data deletion request</b> · Reference: '+esc(x.related_route||'-')+'</p><p>'+esc(x.message)+'</p><p class="muted">Requester contact: '+esc(x.contact||'-')+'</p>'
+         : '<p><b>'+esc(x.category)+'</b> · Route '+esc(x.related_route||'-')+'</p><p>'+esc(x.message)+'</p><p class="muted">Contact: '+esc(x.contact||'-')+'</p>';
     }
     var actions = x._kind==='feedback' ? (x.status==='pending' ? '<button class="btn primary" data-act="feedback-seen" data-id="'+esc(x.id)+'">Mark Seen</button>' : x.status==='reviewed' ? '<button class="btn" data-act="feedback-unseen" data-id="'+esc(x.id)+'">Mark Unseen</button>' : (x.status==='approved'||x.status==='rejected') ? '<button class="btn primary" data-act="feedback-seen" data-id="'+esc(x.id)+'">Mark Seen</button>' : '<span class="badge gray">'+esc(x.status||'Unknown')+'</span>') : ((x.status==='pending' ? '<button class="btn primary" data-act="community-open" data-kind="'+x._kind+'" data-id="'+esc(x.id)+'">Open review</button><button class="btn danger" data-act="community-reject" data-kind="'+x._kind+'" data-id="'+esc(x.id)+'">Reject</button>' : (x.status==='rejected' ? '<span class="badge gray">Rejected</span>' : x.status==='reviewed' ? '<span class="badge green">Seen</span>' : '<span class="badge green">Approved</span>')) + '<button class="btn danger" data-act="community-delete" data-kind="'+x._kind+'" data-id="'+esc(x.id)+'">Delete</button>');
     var correctionRoute=x._kind==='corrections'?(data.routes||[]).find(function(r){return String(r.id)===String(x.route_id);}):null;
     var correctionRouteName=correctionRoute?(pname(placeById(correctionRoute.from))+' → '+pname(placeById(correctionRoute.to))):'';
-    var cardTitle=x._kind==='corrections'?(correctionRouteName||('Route '+String(x.route_id||'correction')))+' · '+String(x.request_type||'correction'):(x._label+' · '+(x.request_type||x.category||'Request'));
+    var isDataDeletion=x._kind==='feedback'&&String(x.category||'').toLowerCase()==='delete my data';
+     var cardTitle=x._kind==='corrections'?(correctionRouteName||('Route '+String(x.route_id||'correction')))+' · '+String(x.request_type||'correction'):isDataDeletion?'Data deletion request':(x._label+' · '+(x.request_type||x.category||'Request'));
     var summary=x._kind==='corrections'?(x.request_type==='route_edit'?'Full route edit':x.request_type==='missing_stop'?'Missing stop: '+String(x.missing_place_name||'name pending'):x.request_type==='correct_time'?'Timing correction: '+String(x.corrected_time||'time pending'):String(x.notes||'')):(x._kind==='busSubmissions'?[x.service_name||x.operator_name,Array.isArray(x.bus_types)?x.bus_types.join(', '):'',x.location].filter(Boolean).join(' · '):String(x.category||'')+' '+String(x.message||'')).trim();
     var cardMeta=(x.created_at?new Date(x.created_at).toLocaleString()+' · ':'')+'ID '+x.id;
     var detailKey=String(x._kind)+'-'+String(x.id);
@@ -3337,7 +3341,7 @@ document.addEventListener('click', async function (e) {
       adConfig.admob.app_open_enabled=document.getElementById('ad_app_open_enabled').checked;
       adConfig.admob.bus_every=Math.max(1,Math.min(20,parseInt(document.getElementById('ad_bus_every').value,10)||4));
       adConfig.admob.fullscreen_every=Math.max(2,Math.min(20,parseInt(document.getElementById('ad_fullscreen_every').value,10)||5));
-      adConfig.admob.app_open_every=Math.max(1,Math.min(20,parseInt(document.getElementById('ad_app_open_every').value,10)||1));
+      adConfig.admob.launch_cycle_every=Math.max(1,Math.min(20,parseInt(document.getElementById('ad_launch_cycle_every').value,10)||3));
       adConfig.admob.night_start_hour=Math.max(0,Math.min(23,parseInt(document.getElementById('ad_night_start_hour').value,10)||0));
       adConfig.admob.night_end_hour=Math.max(0,Math.min(23,parseInt(document.getElementById('ad_night_end_hour').value,10)||0));
       await saveAdConfig();toast('AdMob settings saved.');render();

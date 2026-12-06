@@ -264,4 +264,18 @@
     <string name="complete_stop_sequence">Complete Stop Sequence</string>
     <string name="overnight_notice">Overnight journey crossing midnight (+1 Day marks next calendar day).</string>
     <string name="plus_day_short">+%1$d Day</string>
+
+    <string name="my_data_privacy">My Data &amp; Privacy</string>
+    <string name="community_title_delete_data">Request Data Deletion</string>
+    <string name="community_delete_data_intro">Ask us to remove information you submitted. We may contact you to verify the request.</string>
+    <string name="community_delete_data_type">Type of information</string>
+    <string name="community_delete_data_reference">Route / operator / submission reference</string>
+    <string name="community_delete_data_reference_hint">Enter the route, operator name or reference ID</string>
+    <string name="community_delete_data_details">Additional details</string>
+    <string name="community_delete_data_details_hint">Tell us exactly which information should be removed</string>
+    <string name="community_delete_data_submit">Send deletion request</string>
+    <string name="community_delete_data_sent">Your data deletion request has been sent.</string>
+    <string name="community_delete_data_missing">Enter a route or operator reference, or explain which submitted information should be removed.</string>
+    <string name="community_request_route_deletion">Request to Delete This Route</string>
+    <string name="community_request_operator_deletion">Request to Delete This Operator Listing</string>
 </resources>

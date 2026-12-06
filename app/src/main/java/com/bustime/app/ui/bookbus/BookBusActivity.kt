@@ -383,6 +383,7 @@ class BookBusActivity : AppCompatActivity() {
                 setTextColor(Color.WHITE)
                 setOnClickListener {
                     startActivity(Intent(this@BookBusActivity, BusOperatorDetailActivity::class.java).apply {
+                        putExtra("operator_id", item.optString("id"))
                         putExtra("operator_name", operatorName)
                         putExtra("service_name", serviceName)
                         putExtra("bus_types", JSONArray(types).toString())

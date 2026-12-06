@@ -52,6 +52,7 @@ data class AdConfig(
     val busEvery: Int = 4,
     val fullscreenEvery: Int = 5,
     val appOpenEvery: Int = 1,
+    val launchCycleEvery: Int = 3,
     val nightStartHour: Int = 20,
     val nightEndHour: Int = 6,
     val bannerUnitId: String = "",
@@ -159,6 +160,7 @@ object AdMobAdsManager {
                     busEvery = cfg.optInt("bus_every", 4).coerceIn(1, 20),
                     fullscreenEvery = cfg.optInt("fullscreen_every", 5).coerceIn(2, 20),
                     appOpenEvery = cfg.optInt("app_open_every", 1).coerceIn(1, 20),
+                    launchCycleEvery = cfg.optInt("launch_cycle_every", 3).coerceIn(1, 20),
                     nightStartHour = cfg.optInt("night_start_hour", 20).coerceIn(0, 23),
                     nightEndHour = cfg.optInt("night_end_hour", 6).coerceIn(0, 23),
                     bannerUnitId = cfg.optString("banner_unit_id").trim().ifBlank { LIVE_BANNER },
@@ -184,46 +186,47 @@ object AdMobAdsManager {
         return if (start < end) hour >= start && hour < end else hour >= start || hour < end
     }
 
-    /** App Open is shown only in the configured night window and never delays navigation on failure. */
-    fun maybeShowAppOpen(activity: Activity, onContinue: () -> Unit) {
-        var continued = false
-        fun continueOnce() {
-            if (!continued) {
-                continued = true
-                if (!gone(activity)) onContinue()
-            }
-        }
+    /**
+     * One persistent launch cycle. The first N-1 slots may show the owner's Custom Popup;
+     * slot N is reserved exclusively for AdMob App Open. A skipped/failed AdMob slot never
+     * falls back to the Custom Popup, preventing two consecutive launch interruptions.
+     */
+    fun runLaunchAdCycle(activity: Activity, onShowCustomPopup: () -> Unit) {
+        if (gone(activity)) return
         refresh(activity) { config ->
-            val unit = unitOrTest(activity, config.appOpenUnitId, TEST_APP_OPEN)
-            if (!config.appOpenEnabled || !isInsideNightWindow(config) || unit == null || gone(activity)) {
-                continueOnce()
-                return@refresh
-            }
+            if (gone(activity)) return@refresh
+            val cycle = config.launchCycleEvery.coerceIn(1, 20)
             val prefs = activity.getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE)
-            val count = prefs.getInt("admob_app_open_count", 0) + 1
-            prefs.edit().putInt("admob_app_open_count", count).apply()
-            if (count % config.appOpenEvery != 0) {
-                continueOnce()
+            val previousCycle = prefs.getInt("launch_ads_cycle_length", 0)
+            if (previousCycle != cycle) {
+                prefs.edit().putInt("launch_ads_cycle_length", cycle).putInt("launch_ads_cycle_count", 0).apply()
+            }
+            val previousSlot = prefs.getInt("launch_ads_cycle_count", 0)
+            val slot = (previousSlot % cycle) + 1
+            prefs.edit().putInt("launch_ads_cycle_count", slot).apply()
+            if (slot < cycle) {
+                onShowCustomPopup()
                 return@refresh
             }
+            // This slot belongs to AdMob only. If disabled, outside the night window, consent
+            // is unavailable, or loading/showing fails, do not show a Custom Popup fallback.
+            val unit = unitOrTest(activity, config.appOpenUnitId, TEST_APP_OPEN)
+            if (!config.appOpenEnabled || !isInsideNightWindow(config) || unit == null || gone(activity)) return@refresh
             prepare(activity) { canRequest ->
-                if (!canRequest || gone(activity)) {
-                    continueOnce()
-                    return@prepare
-                }
+                if (!canRequest || gone(activity)) return@prepare
                 try {
                     AppOpenAd.load(activity, unit, AdRequest.Builder().build(), object : AppOpenAd.AppOpenAdLoadCallback() {
                         override fun onAdLoaded(ad: AppOpenAd) {
                             ad.fullScreenContentCallback = object : FullScreenContentCallback() {
-                                override fun onAdDismissedFullScreenContent() = continueOnce()
-                                override fun onAdFailedToShowFullScreenContent(error: AdError) = continueOnce()
+                                override fun onAdDismissedFullScreenContent() = Unit
+                                override fun onAdFailedToShowFullScreenContent(error: AdError) = Unit
                             }
-                            if (gone(activity)) continueOnce() else ad.show(activity)
+                            if (!gone(activity)) ad.show(activity)
                         }
-                        override fun onAdFailedToLoad(error: LoadAdError) = continueOnce()
+                        override fun onAdFailedToLoad(error: LoadAdError) = Unit
                     })
                 } catch (_: Exception) {
-                    continueOnce()
+                    // Reserved AdMob slot remains empty; never show the Custom Popup here.
                 }
             }
         }

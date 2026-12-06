@@ -262,4 +262,18 @@
     <string name="complete_stop_sequence">सभी पड़ावों की सूची</string>
     <string name="overnight_notice">रात भर का सफ़र (+1 दिन अगले दिन का समय दिखाता है)।</string>
     <string name="plus_day_short">+%1$d दिन</string>
+
+    <string name="my_data_privacy">मेरा डेटा और गोपनीयता</string>
+    <string name="community_title_delete_data">डेटा हटाने का अनुरोध</string>
+    <string name="community_delete_data_intro">आपकी भेजी गई जानकारी हटाने का अनुरोध करें। पुष्टि के लिए हम आपसे संपर्क कर सकते हैं।</string>
+    <string name="community_delete_data_type">जानकारी का प्रकार</string>
+    <string name="community_delete_data_reference">रूट / बस ऑपरेटर / सबमिशन का विवरण</string>
+    <string name="community_delete_data_reference_hint">रूट, ऑपरेटर का नाम या रेफरेंस ID लिखें</string>
+    <string name="community_delete_data_details">अतिरिक्त जानकारी</string>
+    <string name="community_delete_data_details_hint">बताएँ कि कौन-सी जानकारी हटानी है</string>
+    <string name="community_delete_data_submit">डिलीट रिक्वेस्ट भेजें</string>
+    <string name="community_delete_data_sent">आपकी डेटा हटाने की रिक्वेस्ट भेज दी गई है।</string>
+    <string name="community_delete_data_missing">रूट या ऑपरेटर का विवरण दें, या बताएं कि कौन-सी भेजी गई जानकारी हटानी है।</string>
+    <string name="community_request_route_deletion">इस रूट को हटाने का अनुरोध</string>
+    <string name="community_request_operator_deletion">इस बस ऑपरेटर की जानकारी हटाने का अनुरोध</string>
 </resources>

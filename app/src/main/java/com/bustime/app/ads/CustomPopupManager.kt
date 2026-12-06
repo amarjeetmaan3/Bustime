@@ -167,6 +167,7 @@ object CustomPopupManager {
                             return@post
                         }
                         activity.startActivity(Intent(activity, com.bustime.app.ui.bookbus.BusOperatorDetailActivity::class.java).apply {
+                            putExtra("operator_id", operator.optString("id"))
                             putExtra("operator_name", operator.optString("operator_name"))
                             putExtra("service_name", operator.optString("service_name"))
                             putExtra("bus_types", operator.optJSONArray("bus_types")?.toString() ?: "[]")

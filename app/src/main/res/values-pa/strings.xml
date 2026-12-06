@@ -262,4 +262,18 @@
     <string name="complete_stop_sequence">ਸਾਰੇ ਪੜਾਵਾਂ ਦੀ ਸੂਚੀ</string>
     <string name="overnight_notice">ਰਾਤ ਭਰ ਦਾ ਸਫ਼ਰ (+1 ਦਿਨ ਅਗਲੇ ਦਿਨ ਦਾ ਸਮਾਂ ਦਿਖਾਉਂਦਾ ਹੈ)।</string>
     <string name="plus_day_short">+%1$d ਦਿਨ</string>
+
+    <string name="my_data_privacy">ਮੇਰਾ ਡਾਟਾ ਅਤੇ ਪਰਦੇਦਾਰੀ</string>
+    <string name="community_title_delete_data">ਡਾਟਾ ਮਿਟਾਉਣ ਦੀ ਬੇਨਤੀ</string>
+    <string name="community_delete_data_intro">ਤੁਹਾਡੇ ਵੱਲੋਂ ਭੇਜੀ ਜਾਣਕਾਰੀ ਮਿਟਾਉਣ ਲਈ ਬੇਨਤੀ ਕਰੋ। ਪੁਸ਼ਟੀ ਲਈ ਅਸੀਂ ਤੁਹਾਡੇ ਨਾਲ ਸੰਪਰਕ ਕਰ ਸਕਦੇ ਹਾਂ।</string>
+    <string name="community_delete_data_type">ਜਾਣਕਾਰੀ ਦੀ ਕਿਸਮ</string>
+    <string name="community_delete_data_reference">ਰੂਟ / ਬੱਸ ਓਪਰੇਟਰ / ਸਬਮਿਸ਼ਨ ਵੇਰਵਾ</string>
+    <string name="community_delete_data_reference_hint">ਰੂਟ, ਓਪਰੇਟਰ ਦਾ ਨਾਮ ਜਾਂ ਰੈਫਰੈਂਸ ID ਲਿਖੋ</string>
+    <string name="community_delete_data_details">ਵਾਧੂ ਵੇਰਵੇ</string>
+    <string name="community_delete_data_details_hint">ਦੱਸੋ ਕਿ ਕਿਹੜੀ ਜਾਣਕਾਰੀ ਮਿਟਾਉਣੀ ਹੈ</string>
+    <string name="community_delete_data_submit">ਮਿਟਾਉਣ ਦੀ ਬੇਨਤੀ ਭੇਜੋ</string>
+    <string name="community_delete_data_sent">ਤੁਹਾਡੀ ਡਾਟਾ ਮਿਟਾਉਣ ਦੀ ਬੇਨਤੀ ਭੇਜ ਦਿੱਤੀ ਗਈ ਹੈ।</string>
+    <string name="community_delete_data_missing">ਰੂਟ ਜਾਂ ਓਪਰੇਟਰ ਦਾ ਵੇਰਵਾ ਦਿਓ, ਜਾਂ ਦੱਸੋ ਕਿ ਕਿਹੜੀ ਭੇਜੀ ਜਾਣਕਾਰੀ ਮਿਟਾਉਣੀ ਹੈ।</string>
+    <string name="community_request_route_deletion">ਇਸ ਰੂਟ ਨੂੰ ਮਿਟਾਉਣ ਦੀ ਬੇਨਤੀ</string>
+    <string name="community_request_operator_deletion">ਇਸ ਬੱਸ ਓਪਰੇਟਰ ਦੀ ਜਾਣਕਾਰੀ ਮਿਟਾਉਣ ਦੀ ਬੇਨਤੀ</string>
 </resources>

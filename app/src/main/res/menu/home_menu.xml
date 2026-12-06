@@ -18,6 +18,10 @@
         android:title="@string/feedback"
         app:showAsAction="never" />
     <item
+        android:id="@+id/action_my_data_privacy"
+        android:title="@string/my_data_privacy"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/action_privacy_policy"
         android:title="@string/privacy_policy_menu"
         app:showAsAction="never" />
