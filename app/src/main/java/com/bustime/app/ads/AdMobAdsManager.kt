@@ -378,7 +378,7 @@ object AdMobAdsManager {
         // Ads without media keep the compact text-only layout (no empty media placeholder).
         ad.mediaContent?.let {
             val mediaView = MediaView(context).apply {
-                imageScaleType = ImageView.ScaleType.CENTER_CROP
+                setImageScaleType(ImageView.ScaleType.CENTER_CROP)
             }
             adView.mediaView = mediaView
             column.addView(
