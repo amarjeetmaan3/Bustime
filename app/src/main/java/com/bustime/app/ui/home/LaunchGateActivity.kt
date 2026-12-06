@@ -253,7 +253,7 @@ class LaunchGateActivity : AppCompatActivity() {
         }
 
         val loading = TextView(this).apply {
-            text = "Loading information…"
+            text = when (selected) { "hi" -> "जानकारी लोड हो रही है…"; "pa" -> "ਜਾਣਕਾਰੀ ਲੋਡ ਹੋ ਰਹੀ ਹੈ…"; else -> "Loading information…" }
             textSize = 14.5f
             typeface = bodyFont
             setTextColor(textPrimary)

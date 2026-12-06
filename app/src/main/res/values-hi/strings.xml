@@ -276,4 +276,15 @@
     <string name="community_delete_data_missing">रूट या ऑपरेटर का विवरण दें, या बताएं कि कौन-सी भेजी गई जानकारी हटानी है।</string>
     <string name="community_request_route_deletion">इस रूट को हटाने का अनुरोध</string>
     <string name="community_request_operator_deletion">इस बस ऑपरेटर की जानकारी हटाने का अनुरोध</string>
+
+    <string name="ad_sponsored">प्रायोजित</string>
+    <string name="ad_label">विज्ञापन</string>
+    <string name="ad_close">विज्ञापन बंद करें</string>
+    <string name="ad_no_listing">इस विज्ञापन के लिए कोई लिस्टिंग चुनी नहीं गई है।</string>
+    <string name="ad_listing_load_failed">बस की जानकारी लोड नहीं हो सकी। कृपया दोबारा कोशिश करें।</string>
+    <string name="ad_unsupported_target">यह विज्ञापन लक्ष्य समर्थित नहीं है।</string>
+    <string name="ad_learn_more">और जानें</string>
+    <string name="ad_check_route">रूट देखें</string>
+    <string name="menu_settings">सेटिंग्स</string>
+    <string name="form_privacy_notice">आपकी जानकारी का उपयोग केवल आपके अनुरोध की समीक्षा और जवाब देने के लिए होता है।</string>
 </resources>

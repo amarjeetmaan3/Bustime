@@ -53,6 +53,19 @@ class AddRouteActivity : AppCompatActivity() {
         repo = AppRepository.getInstance(this)
         stopsBox = findViewById(R.id.stopsBox)
         btnSubmit = findViewById(R.id.btnSubmitRoute)
+        findViewById<android.widget.TextView>(R.id.tvArPrivacy)?.let { tv ->
+            val link = getString(R.string.privacy_policy_menu)
+            val full = getString(R.string.form_privacy_notice) + " " + link
+            val spannable = android.text.SpannableString(full)
+            spannable.setSpan(object : android.text.style.ClickableSpan() {
+                override fun onClick(widget: View) {
+                    startActivity(android.content.Intent(this@AddRouteActivity, com.bustime.app.ui.privacy.PrivacyPolicyActivity::class.java))
+                }
+            }, full.length - link.length, full.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            tv.text = spannable
+            tv.setLinkTextColor(getColor(R.color.colorPrimary))
+            tv.movementMethod = android.text.method.LinkMovementMethod.getInstance()
+        }
         btnSubmit.isEnabled = false
         val spinner = findViewById<Spinner>(R.id.spRoute)
 

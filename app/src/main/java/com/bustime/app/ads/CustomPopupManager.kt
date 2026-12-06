@@ -16,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import android.util.TypedValue
+import com.bustime.app.R
 import com.bustime.app.ui.details.RouteDetailActivity
 import com.bustime.app.ui.bookbus.BookBusActivity
 import kotlinx.coroutines.Dispatchers
@@ -106,22 +107,36 @@ object CustomPopupManager {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
         }
+        // Visible "Sponsored" label so the poster is clearly marked as an advertisement.
+        val sponsoredLabel = TextView(activity).apply {
+            text = activity.getString(R.string.ad_sponsored)
+            textSize = 12f
+            setTextColor(android.graphics.Color.WHITE)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(px(10), px(4), px(10), px(4))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xCC000000.toInt())
+                cornerRadius = px(10).toFloat()
+            }
+        }
         val close = Button(activity).apply {
             text = "×"
             textSize = 25f
             isEnabled = false
-            contentDescription = "Close advertisement"
+            contentDescription = activity.getString(R.string.ad_close)
             minWidth = px(42)
             minHeight = px(42)
             setPadding(0, 0, 0, 0)
         }
+        header.addView(sponsoredLabel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        header.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
         header.addView(close, LinearLayout.LayoutParams(px(46), px(44)))
         root.addView(header)
         val poster = ImageView(activity).apply {
             setImageBitmap(bitmap)
             scaleType = ImageView.ScaleType.FIT_CENTER
             adjustViewBounds = true
-            contentDescription = "Sponsored promotion"
+            contentDescription = activity.getString(R.string.ad_sponsored)
         }
         root.addView(poster, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(420)))
         val actions = LinearLayout(activity).apply {
@@ -142,15 +157,15 @@ object CustomPopupManager {
         val targetKind = config.optString("target_kind", "route").ifBlank { "route" }
         val targetId = config.optString("target_id").ifBlank { config.optString("route_id") }
         val defaultLabel = when (targetKind) {
-            "operator" -> "Bus Operators"
-            "route" -> "Check Route"
-            else -> "Learn more"
+            "operator" -> activity.getString(R.string.book_bus)
+            "route" -> activity.getString(R.string.ad_check_route)
+            else -> activity.getString(R.string.ad_learn_more)
         }
         // Keep the primary action label tied to the selected listing type. Older saved
         // campaigns may still contain a stale "Check Route" label.
         action(defaultLabel, config.optBoolean("check_route_enabled", false)) {
             if (targetId.isBlank()) {
-                Toast.makeText(activity, "This advertisement has no selected listing.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(activity, activity.getString(R.string.ad_no_listing), Toast.LENGTH_SHORT).show()
                 return@action
             }
             when (targetKind) {
@@ -163,7 +178,7 @@ object CustomPopupManager {
                     main.post {
                         if (activity.isFinishing || activity.isDestroyed) return@post
                         if (operator == null) {
-                            Toast.makeText(activity, "Bus listing could not be loaded. Please publish the latest data and try again.", Toast.LENGTH_LONG).show()
+                            Toast.makeText(activity, activity.getString(R.string.ad_listing_load_failed), Toast.LENGTH_LONG).show()
                             return@post
                         }
                         activity.startActivity(Intent(activity, com.bustime.app.ui.bookbus.BusOperatorDetailActivity::class.java).apply {
@@ -179,14 +194,14 @@ object CustomPopupManager {
                         dialog.dismiss()
                     }
                 }
-                else -> Toast.makeText(activity, "Unsupported advertisement target.", Toast.LENGTH_SHORT).show()
+                else -> Toast.makeText(activity, activity.getString(R.string.ad_unsupported_target), Toast.LENGTH_SHORT).show()
             }
         }
-        action("Call", config.optBoolean("call_enabled", false)) {
+        action(activity.getString(R.string.call), config.optBoolean("call_enabled", false)) {
             val phone = config.optString("phone")
             if (phone.isNotBlank()) activity.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(phone))))
         }
-        action(config.optString("link_label", "Learn more").ifBlank { "Learn more" }, config.optBoolean("link_enabled", false)) {
+        action(config.optString("link_label").let { if (it.isBlank() || it == "Learn more") activity.getString(R.string.ad_learn_more) else it }, config.optBoolean("link_enabled", false)) {
             val url = config.optString("url")
             if (url.startsWith("https://") || url.startsWith("http://")) activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         }

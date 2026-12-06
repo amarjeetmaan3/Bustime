@@ -1,5 +1,5 @@
 # Bustime Privacy Policy
-**Last updated: 24 November 2026**
+**Last updated: 6 December 2026**
 
 ## 1. About Bustime
 Bustime is an information-sharing app for searching bus routes, bus stops, route timings and bus-operator contact details. It is developed and operated by Amarjeet Maan, an independent developer in India (“we”, “us”). Users do not need to create an account or log in.
@@ -15,8 +15,8 @@ Bustime is an information service only. It is not a bus operator, ticket seller 
 
 **b) Information collected automatically**
 
-- **Usage events:** app opened, first launch of an installation, bus-route search and bus-stand search, with a randomly generated identifier stored on the device, the app version, the Android platform and the route/stand identifiers searched. These events do not contain your phone number, name or message. Reinstalling the app or clearing its data creates a new random identifier and may be counted as a new installation.
-- **Data-update diagnostics:** when the app downloads route updates, it may send a random device identifier, app version, the latest data revision it has, and, if an update fails, a short technical error message. This is used only to find and fix data-update problems.
+- **Usage events:** app opened, first launch of an installation, bus-route search, bus-stand search and opening a route's detail page, with a randomly generated identifier stored on the device, the app version, the Android platform and the route/stand identifiers searched or opened. These events do not contain your phone number, name or message. Reinstalling the app or clearing its data creates a new random identifier and may be counted as a new installation.
+- **Data-update diagnostics:** when the app downloads route updates, it may send a random device identifier, app version, the latest data revision it has, and, if an update fails, the identifier and type of the route or place that failed, an error code and a short technical error message. This is used only to find and fix data-update problems.
 - **Advertising data** collected by Google AdMob (see section 5).
 
 **c) What we do not collect:** we do not ask you to create an account, and we do not collect your precise (GPS) location, contacts, photos, files, messages, or call logs. An operator’s “area” is collected only for the listing, not to track a user.
@@ -43,7 +43,7 @@ We use **Supabase** for the database and backend functions that store submission
 | Information | How long we keep it |
 |---|---|
 | Route submissions, route corrections and bus-operator submissions (including the mobile number sent with them) | Kept with the record of the change, so that the published route or listing can be verified and kept accurate. We remove your number or the record on request (see section 8). |
-| Usage events and data-update diagnostics (random identifier, app version, error messages) | Kept for as long as needed to understand app usage and keep data updates working, and may be cleaned up periodically. |
+| Usage events and data-update diagnostics (random identifier, app version, error messages) | We do not delete this data automatically. We remove it when you ask (see section 8) or when we no longer need it to understand app usage and keep data updates working. |
 | Published routes, stops and operator listings | Kept while they are active, until the operator asks for removal or the administrator removes them. |
 | Advertising data | Held by Google under its own policies. |
 

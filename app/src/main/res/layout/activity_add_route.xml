@@ -343,6 +343,16 @@
                         android:text="@string/ar_phone_note"
                         android:textColor="@color/textSecondary"
                         android:textSize="12.5sp" />
+                    <TextView
+                        android:id="@+id/tvArPrivacy"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:fontFamily="@font/plus_jakarta_sans"
+                        android:lineSpacingExtra="2dp"
+                        android:text="@string/form_privacy_notice"
+                        android:textColor="@color/textSecondary"
+                        android:textSize="12.5sp" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
         </LinearLayout>

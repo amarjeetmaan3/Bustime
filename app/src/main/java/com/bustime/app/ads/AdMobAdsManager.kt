@@ -13,6 +13,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.bustime.app.R
 import com.bustime.app.utils.Constants
 import com.google.android.gms.ads.AdListener
 import com.google.android.gms.ads.AdLoader
@@ -64,6 +65,9 @@ data class AdConfig(
 /** Google AdMob ads with the Google UMP consent flow. CustomPopupManager (own campaigns) is untouched. */
 object AdMobAdsManager {
     // Google's documented sample ad units. They never serve real ads.
+    // New installs see no launch popup / App Open ad for their first few opens.
+    private const val AD_FREE_FIRST_OPENS = 3
+
     private const val TEST_BANNER = "ca-app-pub-3940256099942544/9214589741"
     private const val TEST_NATIVE = "ca-app-pub-3940256099942544/2247696110"
     private const val TEST_INTERSTITIAL = "ca-app-pub-3940256099942544/1033173712"
@@ -197,6 +201,9 @@ object AdMobAdsManager {
             if (gone(activity)) return@refresh
             val cycle = config.launchCycleEvery.coerceIn(1, 20)
             val prefs = activity.getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE)
+            val totalOpens = prefs.getInt("launch_total_opens", 0) + 1
+            prefs.edit().putInt("launch_total_opens", totalOpens).apply()
+            if (totalOpens <= AD_FREE_FIRST_OPENS) return@refresh
             val previousCycle = prefs.getInt("launch_ads_cycle_length", 0)
             if (previousCycle != cycle) {
                 prefs.edit().putInt("launch_ads_cycle_length", cycle).putInt("launch_ads_cycle_count", 0).apply()
@@ -205,7 +212,12 @@ object AdMobAdsManager {
             val slot = (previousSlot % cycle) + 1
             prefs.edit().putInt("launch_ads_cycle_count", slot).apply()
             if (slot < cycle) {
-                onShowCustomPopup()
+                // The owner popup is shown at most once per calendar day.
+                val today = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
+                if (prefs.getString("custom_popup_last_day", "") != today) {
+                    prefs.edit().putString("custom_popup_last_day", today).apply()
+                    onShowCustomPopup()
+                }
                 return@refresh
             }
             // This slot belongs to AdMob only. If disabled, outside the night window, consent
@@ -372,7 +384,7 @@ object AdMobAdsManager {
         }
         val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         column.addView(TextView(context).apply {
-            text = "Ad"
+            text = context.getString(R.string.ad_label)
             textSize = 12f
             setTextColor(0xFF526174.toInt())
             setTypeface(typeface, Typeface.BOLD)

@@ -276,4 +276,15 @@
     <string name="community_delete_data_missing">ਰੂਟ ਜਾਂ ਓਪਰੇਟਰ ਦਾ ਵੇਰਵਾ ਦਿਓ, ਜਾਂ ਦੱਸੋ ਕਿ ਕਿਹੜੀ ਭੇਜੀ ਜਾਣਕਾਰੀ ਮਿਟਾਉਣੀ ਹੈ।</string>
     <string name="community_request_route_deletion">ਇਸ ਰੂਟ ਨੂੰ ਮਿਟਾਉਣ ਦੀ ਬੇਨਤੀ</string>
     <string name="community_request_operator_deletion">ਇਸ ਬੱਸ ਓਪਰੇਟਰ ਦੀ ਜਾਣਕਾਰੀ ਮਿਟਾਉਣ ਦੀ ਬੇਨਤੀ</string>
+
+    <string name="ad_sponsored">ਸਪਾਂਸਰਡ</string>
+    <string name="ad_label">ਇਸ਼ਤਿਹਾਰ</string>
+    <string name="ad_close">ਇਸ਼ਤਿਹਾਰ ਬੰਦ ਕਰੋ</string>
+    <string name="ad_no_listing">ਇਸ ਇਸ਼ਤਿਹਾਰ ਲਈ ਕੋਈ ਲਿਸਟਿੰਗ ਚੁਣੀ ਨਹੀਂ ਗਈ।</string>
+    <string name="ad_listing_load_failed">ਬੱਸ ਦੀ ਜਾਣਕਾਰੀ ਲੋਡ ਨਹੀਂ ਹੋ ਸਕੀ। ਕਿਰਪਾ ਕਰਕੇ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।</string>
+    <string name="ad_unsupported_target">ਇਹ ਇਸ਼ਤਿਹਾਰ ਟੀਚਾ ਸਮਰਥਿਤ ਨਹੀਂ ਹੈ।</string>
+    <string name="ad_learn_more">ਹੋਰ ਜਾਣੋ</string>
+    <string name="ad_check_route">ਰੂਟ ਵੇਖੋ</string>
+    <string name="menu_settings">ਸੈਟਿੰਗਾਂ</string>
+    <string name="form_privacy_notice">ਤੁਹਾਡੀ ਜਾਣਕਾਰੀ ਸਿਰਫ਼ ਤੁਹਾਡੀ ਬੇਨਤੀ ਦੀ ਸਮੀਖਿਆ ਅਤੇ ਜਵਾਬ ਦੇਣ ਲਈ ਵਰਤੀ ਜਾਂਦੀ ਹੈ।</string>
 </resources>

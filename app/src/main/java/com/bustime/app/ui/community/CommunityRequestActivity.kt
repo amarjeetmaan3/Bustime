@@ -239,6 +239,7 @@ class CommunityRequestActivity : AppCompatActivity() {
             detailsCard.addView(detailsInner)
             root.addView(detailsCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(18) })
 
+            privacyNotice()
             button(getString(R.string.community_submit_route_correction)) { submitCorrection() }
             button(getString(R.string.community_request_route_deletion)) {
                 startActivity(Intent(this@CommunityRequestActivity, CommunityRequestActivity::class.java).apply {
@@ -440,6 +441,7 @@ class CommunityRequestActivity : AppCompatActivity() {
         contactCard.addView(contactInner)
         root.addView(contactCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(18) })
 
+        privacyNotice()
         button(getString(R.string.community_add_bus_submit)) {
             if (!phoneConsent.isChecked) {
                 toast(getString(R.string.community_operator_phone_consent_required))
@@ -524,6 +526,7 @@ class CommunityRequestActivity : AppCompatActivity() {
             getString(R.string.ar_phone_hint), getColor(R.color.colorAccent), isPhone = true)
         card.addView(inner)
         root.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(18) })
+        privacyNotice()
         button(getString(R.string.community_delete_data_submit)) {
             val type = if (isContextual) presetType else when (spinners["deletion_type"]?.selectedItemPosition ?: 2) {
                 0 -> "Route"
@@ -585,6 +588,7 @@ class CommunityRequestActivity : AppCompatActivity() {
         card.addView(inner)
         root.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(18) })
 
+        privacyNotice()
         button(getString(R.string.community_send_feedback)) {
             val message = value("feedback_text")
             if (message.length < 4) { toast(getString(R.string.community_please_feedback)); return@button }
@@ -890,6 +894,27 @@ class CommunityRequestActivity : AppCompatActivity() {
     private fun text(s: String, size: Float, bold: Boolean = false) { textIn(root, s, size, bold) }
     private fun field(key: String, hint: String): EditText = fieldIn(root, key, hint)
     private fun spinner(hint: String, options: List<String>, key: String? = null): Spinner = spinnerInCard(root, hint, options, key)
+
+    /** One-line notice with a link to the Privacy Policy, shown above each submit button. */
+    private fun privacyNotice() {
+        val link = getString(R.string.privacy_policy_menu)
+        val full = getString(R.string.form_privacy_notice) + " " + link
+        val spannable = android.text.SpannableString(full)
+        spannable.setSpan(object : android.text.style.ClickableSpan() {
+            override fun onClick(widget: View) {
+                startActivity(Intent(this@CommunityRequestActivity, com.bustime.app.ui.privacy.PrivacyPolicyActivity::class.java))
+            }
+        }, full.length - link.length, full.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        root.addView(TextView(this).apply {
+            text = spannable
+            textSize = 12.5f
+            typeface = fontUi
+            setTextColor(getColor(R.color.textSecondary))
+            setLinkTextColor(getColor(R.color.colorPrimary))
+            movementMethod = android.text.method.LinkMovementMethod.getInstance()
+            setPadding(dp(4), dp(2), dp(4), dp(10))
+        }, LinearLayout.LayoutParams(-1, -2))
+    }
 
     private fun button(label: String, action: () -> Unit) {
         val btn = TextView(this).apply {
