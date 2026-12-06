@@ -26,17 +26,10 @@ import com.bustime.app.utils.LanguageHelper
 import com.bustime.app.utils.AnalyticsHelper
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import androidx.core.content.ContextCompat
-import androidx.work.Constraints
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.bustime.app.data.sync.DataSyncWorker
 import com.bustime.app.utils.Constants
-import java.util.concurrent.TimeUnit
 
 class HomeActivity : AppCompatActivity() {
 
@@ -56,7 +49,7 @@ class HomeActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_home)
         AdMobAdsManager.attachBanner(this, findViewById(R.id.startioMainBanner), "main")
-        scheduleBackgroundDataSync()
+        cancelOldBackgroundDataSync()
         AnalyticsHelper.logFirstInstall(this)
         AnalyticsHelper.logAppOpened(this)
         // Custom sponsorship campaign is shown after the App Open ad is dismissed or skipped.
@@ -124,21 +117,23 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        // While the app is visible, check the tiny revision cursor frequently.
-        // No user notification or update dialog: apply deltas silently and redraw only when records changed.
-        foregroundSyncJob?.cancel()
-        foregroundSyncJob = lifecycleScope.launch {
-            val repository = AppRepository.getInstance(this@HomeActivity)
-            val prefs = getSharedPreferences(Constants.PREFS_NAME, MODE_PRIVATE)
-            while (isActive && !isFinishing) {
+        // One automatic sync when the app opens (or comes back after a while). No polling loop and no
+        // background work; later updates come from the Refresh button. Apply deltas silently and redraw
+        // only when records changed. lastAutoSyncAt is set only after the sync finishes, so a sync cut
+        // short by leaving the screen is retried on the next open.
+        if (System.currentTimeMillis() - lastAutoSyncAt >= AUTO_SYNC_MIN_GAP_MS) {
+            foregroundSyncJob?.cancel()
+            foregroundSyncJob = lifecycleScope.launch {
+                val repository = AppRepository.getInstance(this@HomeActivity)
+                val prefs = getSharedPreferences(Constants.PREFS_NAME, MODE_PRIVATE)
                 val changed = repository.syncData()
+                lastAutoSyncAt = System.currentTimeMillis()
                 val pendingUiRefresh = prefs.getBoolean(DataSyncWorker.KEY_PENDING_UI_REFRESH, false)
                 if ((changed || pendingUiRefresh) && !isFinishing &&
                     supportFragmentManager.findFragmentById(R.id.fragmentContainer) != null) {
                     prefs.edit().putBoolean(DataSyncWorker.KEY_PENDING_UI_REFRESH, false).apply()
                     refreshCurrentTab()
                 }
-                delay(10_000)
             }
         }
         // Marquee can miss its first start while the window is still gaining focus.
@@ -154,18 +149,9 @@ class HomeActivity : AppCompatActivity() {
 
 
 
-    private fun scheduleBackgroundDataSync() {
-        val constraints = Constraints.Builder()
-            .setRequiredNetworkType(NetworkType.CONNECTED)
-            .build()
-        val request = PeriodicWorkRequestBuilder<DataSyncWorker>(15, TimeUnit.MINUTES)
-            .setConstraints(constraints)
-            .build()
-        WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
-            "bustime_periodic_data_sync",
-            ExistingPeriodicWorkPolicy.KEEP,
-            request
-        )
+    // Older versions scheduled a 15-minute background sync. Cancel it on devices that still have it.
+    private fun cancelOldBackgroundDataSync() {
+        WorkManager.getInstance(applicationContext).cancelUniqueWork("bustime_periodic_data_sync")
     }
 
     private fun refreshData(toolbar: Toolbar) {
@@ -294,5 +280,11 @@ class HomeActivity : AppCompatActivity() {
         supportFragmentManager.beginTransaction()
             .replace(R.id.fragmentContainer, fragment)
             .commit()
+    }
+
+    companion object {
+        // Automatic sync at most once per 5 minutes, so coming back from a route screen does not re-check.
+        private const val AUTO_SYNC_MIN_GAP_MS = 5 * 60 * 1000L
+        @Volatile private var lastAutoSyncAt = 0L
     }
 }
