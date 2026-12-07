@@ -1314,11 +1314,14 @@ async function publish() {
   // them up on its next sync. No GitHub commit, token or Actions workflow is involved.
   publishSyncWarnings=0;
   publishSyncFailures=[];
-  await publishSharedDataDiff(sharedBefore, sharedAfter);
+  var sharedChangeCount=await publishSharedDataDiff(sharedBefore, sharedAfter);
   sharedBaseData = sharedAfter;
   setDirty(false);
-  baseVersion = baseVersion + 1;
-  data.dataVersion = baseVersion;
+  // A metadata-only retry must not invent a new data revision.
+  if(sharedChangeCount>0){
+    baseVersion = baseVersion + 1;
+    data.dataVersion = baseVersion;
+  }
 
   for(var ui=0;ui<approvedUpdates.length;ui++){
     var upd=approvedUpdates[ui];
