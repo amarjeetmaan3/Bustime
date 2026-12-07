@@ -982,7 +982,7 @@ function viewRecycleBin() {
       var p=item.payload||{}, label=item.entity_type==='route'
         ? (p.from||'?')+' → '+(p.to||'?')
         : (((p.name||{}).en)||((p.name||{}).hi)||((p.name||{}).pa)||item.entity_id);
-      return '<tr><td><span class="badge gray">'+esc(item.entity_type)+'</span></td><td><b>'+esc(label)+'</b><div class="route-subline">ID: '+esc(item.entity_id)+'</div></td><td>'+esc(item.deleted_at||'')+'</td><td class="actions"><button class="btn sm" data-act="recycle-restore" data-id="'+Number(item.id)+'">Restore</button><button class="btn sm danger" data-act="recycle-purge" data-id="'+Number(item.id)+'">Permanent delete</button></td></tr>';
+      return '<tr><td><span class="badge gray">'+esc(item.entity_type)+'</span></td><td><b>'+esc(label)+'</b><div class="route-subline">ID: '+esc(item.entity_id)+'</div></td><td>'+esc(fmtDateTimeIST(item.deleted_at))+'</td><td class="actions"><button class="btn sm" data-act="recycle-restore" data-id="'+Number(item.id)+'">Restore</button><button class="btn sm danger" data-act="recycle-purge" data-id="'+Number(item.id)+'">Permanent delete</button></td></tr>';
     }).join('') || '<tr><td colspan="4" class="empty">Recycle Bin is empty.</td></tr>') + '</tbody></table></div>';
 }
 function cloneSharedEntities(value) {
@@ -1387,7 +1387,7 @@ function validate() {
   if (noHi) warnings.push(noHi + ' place(s) have no Hindi name');
   if (noPa) warnings.push(noPa + ' place(s) have no Punjabi name');
 
-  var rids = {}, routeSignatures = {};
+  var rids = {}, routeSignatures = {}, usedPlaceIds = Object.create(null);
   data.routes.forEach(function (r) {
     var tag = 'Route ' + r.id;
     if (!r.id) errors.push('A route has no id');
@@ -1398,10 +1398,56 @@ function validate() {
     else routeSignatures[routeSig]=String(r.id);
     if (!pids[r.from]) errors.push(tag + ': "From" place does not exist');
     if (!pids[r.to]) errors.push(tag + ': "To" place does not exist');
-    var routePlaces = [r.from].concat((r.stops || []).map(function (s) { return s.place; })).concat([r.to]).filter(Boolean); if (new Set(routePlaces).size < 2) errors.push(tag + ': route must include at least two different places');
+    var routePlaces = [r.from].concat((r.stops || []).map(function (s) { return s.place; })).concat([r.to]).filter(Boolean);
+    routePlaces.forEach(function(id){usedPlaceIds[String(id)]=true;});
+    if (new Set(routePlaces.map(String)).size < 2) errors.push(tag + ': route must include at least two different places');
     if (!TIME_RE.test(r.time || '') && !TIME_RE.test(r.arrive || '') && !(r.stops || []).some(function (s) { return TIME_RE.test(s.time || ''); })) errors.push(tag + ': no valid time anywhere on the route');
     (r.stops || []).forEach(function (s) { if (!pids[s.place]) errors.push(tag + ': a stop refers to a missing place'); });
+
+    // Explicit day offsets are authoritative. For older records without offsets,
+    // a backwards clock jump is treated as an overnight rollover.
+    var timeline = [];
+    if (TIME_RE.test(r.time || '')) timeline.push({time:r.time,offset:0,hasOffset:true});
+    (Array.isArray(r.stops)?r.stops:[]).forEach(function(st){
+      if(TIME_RE.test(st.time||'')) timeline.push({time:st.time,offset:st.day_offset,hasOffset:st.day_offset!==undefined&&st.day_offset!==null&&st.day_offset!==''});
+    });
+    if (TIME_RE.test(r.arrive || '')) timeline.push({time:r.arrive,offset:r.arrive_day_offset,hasOffset:r.arrive_day_offset!==undefined&&r.arrive_day_offset!==null&&r.arrive_day_offset!==''});
+    var previousAbsolute=-1, previousClock=-1, inferredDay=0, timeOrderBad=false;
+    timeline.forEach(function(point){
+      var clock=routeTimeMinutes(point.time);
+      if(!isFinite(clock))return;
+      var day;
+      if(point.hasOffset){
+        day=Number(point.offset);
+        if(!isFinite(day)||day<0){timeOrderBad=true;return;}
+        inferredDay=Math.max(inferredDay,day);
+      }else{
+        day=inferredDay;
+        if(previousClock>=0&&clock<previousClock){day++;inferredDay=day;}
+      }
+      var absolute=day*1440+clock;
+      if(previousAbsolute>=0&&absolute<previousAbsolute)timeOrderBad=true;
+      previousAbsolute=absolute;
+      previousClock=clock;
+    });
+    if(timeOrderBad)warnings.push(tag + ': time sequence is out of order. Check From, intermediate stop and To times/day offsets.');
+
+    var seenRoutePlaces=Object.create(null), repeated=[];
+    routePlaces.forEach(function(id){
+      var key=String(id);
+      if(seenRoutePlaces[key]){if(repeated.indexOf(key)<0)repeated.push(key);}
+      else seenRoutePlaces[key]=true;
+    });
+    if(repeated.length){
+      var repeatedNames=repeated.map(function(id){var place=data.places.find(function(p){return String(p.id)===id;});return place?pname(place):id;});
+      warnings.push(tag + ': repeated place(s) in this route: ' + repeatedNames.join(', ') + '. Check whether the repeat is intentional.');
+    }
   });
+  var unusedPlaces=data.places.filter(function(p){return !usedPlaceIds[String(p.id)];});
+  if(unusedPlaces.length){
+    var unusedNames=unusedPlaces.slice(0,12).map(function(p){return pname(p)||p.id;});
+    warnings.push(unusedPlaces.length + ' place(s) are not used by any route: ' + unusedNames.join(', ') + (unusedPlaces.length>12?' and '+(unusedPlaces.length-12)+' more':'') + '.');
+  }
 
   return { errors: errors, warnings: warnings };
 }
@@ -1495,7 +1541,7 @@ function render() {
   }).join('');
   refreshChrome();
   var dataTabs = ['dashboard','bus','places','routes'];
-  var views = { dashboard:viewDashboard, analytics:viewAnalytics, bus:viewBusHome,
+  var views = { dashboard:viewDashboard, analytics:viewAnalytics, bus:viewPlaces,
     places:viewPlaces, routes:viewRoutes,
     busRequests:viewBusRequests, busDirectory:function(){return viewCommunity('busDirectory');},
     addBus:function(){return viewCommunity('bus');},
@@ -1527,9 +1573,6 @@ function refreshWorkspaceNav() {
   }
   host.innerHTML = items.length ? workspaceTabs(items,active) : '';
   host.style.display = items.length ? 'flex' : 'none';
-}
-function viewBusHome() {
-  return viewPlaces();
 }
 function viewDashboard() {
   data = data || {};
@@ -1565,12 +1608,8 @@ function viewAnalytics() {
     '<input type="date" id="analyticsTo" aria-label="End date" style="max-width:180px;display:none"></div>' +
     '<div class="stats" id="analyticsCards"><p class="muted">Loading recorded app activity…</p></div>' +
     '<div class="row2"><div class="card"><h2>Activity over time</h2><p class="muted">Daily app events</p><div id="analyticsDaily" class="analytics-empty"><b>Loading recorded events…</b></div></div>' +
-    '<div class="card"><h2>Usage by section</h2><p class="muted">Recorded bus activity</p><div id="analyticsSections" class="analytics-empty"><b>Loading section activity…</b></div></div></div>' +
-    '<div class="card"><h2>Planned reports</h2><div class="row2"><div><b>Bus</b><p class="muted">From–To searches, stand searches, popular routes, no-result searches and route detail views.</p></div>' +
-    '<div><b>Community</b><p class="muted">Add Route, route corrections, feedback, and Add Bus submissions by review status.</p></div>' +
-    '<div><b>Coverage &amp; quality</b><p class="muted">Areas with low service coverage and frequently corrected information.</p></div>' +
-    '<div><b>Ads performance</b><p class="muted">Impressions, clicks and estimated earnings when AdMob reporting is integrated.</p></div></div>' +
-    '<div class="alert warn">Usage cards and charts load recorded app events. AdMob earnings require a separate official reporting integration.</div></div>';
+    '<div class="card"><h2>Usage by section</h2><p class="muted">Recorded bus activity</p><div id="analyticsSections" class="analytics-empty"><b>Loading section activity…</b></div></div></div>';
+
 }
 async function loadAnalytics() {
   var cards = document.getElementById('analyticsCards');
@@ -1590,7 +1629,7 @@ async function loadAnalytics() {
   var start = dateAtIST(startKey, false);
   var daily = document.getElementById('analyticsDaily'), sections = document.getElementById('analyticsSections');
   if (!sbToken) {
-    cards.innerHTML = analyticsStat('—','App installations','Admin sign-in required') + analyticsStat('—','App sessions','Admin sign-in required') + analyticsStat('—','Bus searches','Admin sign-in required') + analyticsStat('—','Contact actions','Admin sign-in required') + analyticsStat('—','Ad earnings','AdMob reporting not connected');
+    cards.innerHTML = analyticsStat('—','App installations','Admin sign-in required') + analyticsStat('—','App sessions','Admin sign-in required') + analyticsStat('—','Bus searches','Admin sign-in required') + analyticsStat('—','Contact actions','Admin sign-in required');
     if (daily) daily.innerHTML = '<b>Sign in to view analytics</b>';
     if (sections) sections.innerHTML = '<b>Sign in to view analytics</b>';
     return;
@@ -1606,8 +1645,7 @@ async function loadAnalytics() {
       analyticsStat(Number(summary.installations_total || 0),'App installations','Unique installation IDs recorded since tracking was added; reinstalls may count again') +
       analyticsStat(Number(summary.sessions_total || 0),'App sessions','Unique random app sessions in selected period') +
       analyticsStat(Number(summary.bus_searches || 0),'Bus searches','From–To and stand searches') +
-      analyticsStat(Number(summary.contact_actions || 0),'Contact actions','Recorded contact taps') +
-      analyticsStat('—','Ad earnings','Connect official AdMob reporting');
+      analyticsStat(Number(summary.contact_actions || 0),'Contact actions','Recorded contact taps');
     if (daily) {
       var vals = Array.isArray(summary.daily) ? summary.daily : [];
       var max = Math.max(1,...vals.map(function(v){return Number(v.total)||0;}));
