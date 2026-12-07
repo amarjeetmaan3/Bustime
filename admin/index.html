@@ -1557,7 +1557,7 @@ function viewDashboard() {
 function stat(n, label) { return '<div class="stat"><b>' + n + '</b><span>' + esc(label) + '</span></div>'; }
 
 function viewAnalytics() {
-  return '<div class="bus-page-head"><div><h2>Analytics &amp; Stats</h2><p class="muted">App usage reports will appear here after event tracking is connected. Existing route/operator counts are not user activity.</p></div>' +
+  return '<div class="bus-page-head"><div><h2>Analytics &amp; Stats</h2><p class="muted">Recorded app activity for the selected period. Only events actually received from the app are included.</p></div>' +
     '<button class="btn" data-act="analytics-refresh">↻ Refresh</button></div>' +
     '<div class="toolbar"><label style="margin:0">Report period</label><select id="analyticsPeriod" aria-label="Report period">' +
     '<option value="today">Today</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option><option value="custom">Custom range</option></select>' +
@@ -1919,7 +1919,7 @@ function viewSettings() {
     '<div class="dlg-foot" style="justify-content:flex-start"><button class="btn primary" data-act="save-cfg">Reload data</button></div>' +
     (data ? '<div class="alert ok">Loaded: revision ' + baseVersion + ' · snapshot v' + snapshotVersion + ', ' + data.places.length + ' places, ' + data.routes.length +
             ' routes.</div>' : '') + '</div>' +
-    '<div class="card"><h2>App Updater</h2><p class="muted">Control whether the Android app checks for new GitHub releases and shows the new-version popup. The saved setting applies across admin sessions and page refreshes.</p>' +
+    '<div class="card"><h2>App Updater</h2><p class="muted">Control whether the Android app can show its new-version prompt. The Android app handles update detection and opening the app’s Google Play Store page. This setting is saved across admin sessions.</p>' +
     '<div class="updater-setting-row"><div class="updater-setting-copy"><strong>Automatic app update prompts</strong><p id="settings_updater_status">'+(contentSettings.update_notifications_enabled===true?'ON — users can receive new-version prompts.':'OFF — users will not receive new-version prompts.')+'</p></div>' +
     '<button id="settings_updater_toggle" type="button" class="updater-switch '+(contentSettings.update_notifications_enabled===true?'on':'off')+'" role="switch" aria-checked="'+(contentSettings.update_notifications_enabled===true?'true':'false')+'" data-act="updater-toggle"><span class="updater-switch-track"><span class="updater-switch-knob"></span></span><strong>'+(contentSettings.update_notifications_enabled===true?'ON':'OFF')+'</strong></button></div>' +
     '<p class="muted" style="margin-top:10px">Green = ON, red = OFF. Press the switch to change it, then press Save. This does not cancel an Android download already in progress.</p>' +
@@ -2019,7 +2019,7 @@ async function sbLogin(email, password) {
   if (!j.access_token) { console.warn('Supabase login response missing access token', {status:res.status,endpoint:endpoint,content_type:res.headers.get('content-type')||'unknown'}); throw new Error('The admin service returned an unexpected sign-in response. Please retry.'); }
   saveAdminSession(j);
   try { await verifySingleAdmin(); }
-  catch (err) { throw new Error('Login token received, but admin verification failed: ' + (err.message || String(err))); }
+  catch (err) { console.warn('Supabase owner verification failed:',err); throw new Error('This account is not authorized for Bustime Admin.'); }
 }
 async function loadSubs() {
   var offset = reviewPage * 50;
@@ -2870,7 +2870,7 @@ document.addEventListener('click', async function (e) {
         await mergeMdmPublishedChanges();
         render();
       }
-      if (tab === 'analytics' && sbToken) { loadAnalytics(); }
+      if (tab === 'analytics') { loadAnalytics(); }
       if (tab === 'history' && sbToken) { loadHistory(true); loadSyncMonitor('pending'); }
    if (tab === 'advertisement') { loadAdConfig().then(function(){render();}).catch(function(err){toast('Advertisement settings: '+err.message);}); }
       if (tab === 'content' || tab === 'settings') { loadContentSettings().then(function(){render();}).catch(function(err){toast('App settings: '+err.message);}); }
