@@ -3432,7 +3432,8 @@ document.addEventListener('click', async function (e) {
       var didPublish = await publish();
       if (didPublish) {
         publishOpen = false;
-        toast('Data published to Supabase · revision ' + Number(mdmRevisionCursor || 0) + (publishSyncWarnings ? ' · Some backup/approval updates need attention.' : ' · Incremental sync ready.'));
+        var failedApprovalIds=publishSyncFailures.map(function(x){return x.type+' #'+x.id;}).join(', ');
+        toast('Data published to Supabase · revision ' + Number(mdmRevisionCursor || 0) + (publishSyncWarnings ? ' · '+publishSyncWarnings+' approval metadata update(s) pending. Retry Publish. '+failedApprovalIds : ' · Incremental sync ready.'));
       }
       render();
     }
