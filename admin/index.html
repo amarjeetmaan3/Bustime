@@ -538,8 +538,12 @@ async function restoreAdminSession() {
   } catch (_) { saveAdminSession({}); return false; }
 }
 var reviewStatus = 'pending';
+var reviewPage = 0, reviewTotal = 0;
+var reviewCounts = {pending:0,reviewed:0,approved:0,rejected:0,deleted:0};
 var community = { corrections:null, feedback:null, busSubmissions:null, operators:null };
-var communityStatus = 'pending';
+var communityStatus = 'pending', communityPage = 0;
+var communityCounts = {corrections:{},feedback:{},busSubmissions:{}};
+var communityPageTotals = {corrections:0,feedback:0,busSubmissions:0};
 var communitySection = 'all';
 var editing = null;
 var routeReviewEditor = null;
@@ -1566,7 +1570,8 @@ async function loadAnalytics() {
   else if (period && period.value === 'custom') {
     if (!fromInput.value || !toInput.value) return;
     start = new Date(fromInput.value + 'T00:00:00');
-    now = new Date(toInput.value + 'T23:59:59');
+    now = new Date(toInput.value + 'T23:59:59.999');
+    if (start > now) { toast('Start date must be on or before end date.'); return; }
   } else start.setDate(start.getDate()-6);
   if (period && period.value !== 'custom') start.setHours(0,0,0,0);
   var daily = document.getElementById('analyticsDaily'), sections = document.getElementById('analyticsSections');
@@ -1577,42 +1582,42 @@ async function loadAnalytics() {
     return;
   }
   try {
-    var url = '/rest/v1/analytics_events?select=created_at,event_name,section,session_id,properties&created_at=gte.' + encodeURIComponent(start.toISOString()) + '&created_at=lte.' + encodeURIComponent(now.toISOString()) + '&order=created_at.asc&limit=5000';
-    var events = await sbFetch(url) || [];
-    // All-time count, independent of the selected analytics period.
-    // Reinstalls or clearing app data can generate a new installation ID.
-    var installIds = {}, installOffset = 0, installPage = [];
-    do {
-      installPage = await sbFetch('/rest/v1/analytics_events?select=id,session_id&event_name=eq.app_install&order=id.asc&limit=1000&offset=' + installOffset) || [];
-      installPage.forEach(function(e){ if (e.session_id) installIds[e.session_id] = true; });
-      installOffset += installPage.length;
-    } while (installPage.length === 1000 && installOffset < 1000000);
-    var installationCount = Object.keys(installIds).length;
-    var unique = {};
-    events.forEach(function(e){ unique[e.session_id] = true; });
-    function count(fn) { return events.filter(fn).length; }
-    var bus = count(function(e){return e.section==='bus' && /search/.test(e.event_name);});
-    var contacts = count(function(e){return /contact|call|whatsapp/.test(e.event_name);});
-    cards.innerHTML = analyticsStat(installationCount,'App installations','Unique installation IDs recorded since tracking was added; reinstalls may count again') +
-      analyticsStat(Object.keys(unique).length,'App sessions','Unique random app sessions in selected period') +
-      analyticsStat(bus,'Bus searches','From–To and stand searches')
-      analyticsStat(contacts,'Contact actions','Recorded contact taps') +
+    var timezone = 'UTC';
+    try { timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch (_) {}
+    var summary = await sbFetch('/rest/v1/rpc/admin_analytics_summary', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({p_start:start.toISOString(),p_end:now.toISOString(),p_timezone:timezone})
+    });
+    summary = summary || {};
+    cards.innerHTML =
+      analyticsStat(Number(summary.installations_total || 0),'App installations','Unique installation IDs recorded since tracking was added; reinstalls may count again') +
+      analyticsStat(Number(summary.sessions_total || 0),'App sessions','Unique random app sessions in selected period') +
+      analyticsStat(Number(summary.bus_searches || 0),'Bus searches','From–To and stand searches') +
+      analyticsStat(Number(summary.contact_actions || 0),'Contact actions','Recorded contact taps') +
       analyticsStat('—','Ad earnings','Connect official AdMob reporting');
     if (daily) {
-      var buckets = {}, cursor = new Date(start); cursor.setHours(0,0,0,0);
-      while (cursor <= now) { var key = cursor.getFullYear()+'-'+String(cursor.getMonth()+1).padStart(2,'0')+'-'+String(cursor.getDate()).padStart(2,'0'); buckets[key]=0; cursor.setDate(cursor.getDate()+1); }
-      events.forEach(function(e){var d=new Date(e.created_at), k=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); if (buckets[k] != null) buckets[k]++;});
-      var vals=Object.keys(buckets).map(function(k){return {day:k,total:buckets[k]};}), max=Math.max(1,...vals.map(function(v){return v.total;}));
-      daily.innerHTML = '<div class="analytics-bars">' + vals.slice(-14).map(function(v){return '<div title="'+esc(v.day+': '+v.total)+' events" style="display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;flex:1;min-width:5px"><i style="height:'+Math.max(3,Math.round(v.total/max*100))+'%;width:100%;background:#4F7EDB;border-radius:4px 4px 0 0"></i></div>';}).join('') + '</div><b>'+events.length+' events</b><p class="muted">Recorded events by day; newest dates at right</p>';
+      var vals = Array.isArray(summary.daily) ? summary.daily : [];
+      var max = Math.max(1,...vals.map(function(v){return Number(v.total)||0;}));
+      daily.innerHTML = vals.length
+        ? '<div class="analytics-bars" style="max-width:none;gap:3px">' + vals.map(function(v){
+            var total = Number(v.total)||0;
+            return '<div title="'+esc(v.day+': '+total+' events')+'" style="display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;flex:1;min-width:0"><i style="height:'+Math.max(3,Math.round(total/max*100))+'%;width:100%;background:#4F7EDB;border-radius:3px 3px 0 0"></i></div>';
+          }).join('') + '</div><b>'+Number(summary.events_total||0)+' events</b><p class="muted">Every day in the selected range, including days with zero events</p>'
+        : '<b>No events recorded for this period</b>';
     }
     if (sections) {
-      var by=[{name:'Bus',n:count(function(e){return e.section==='bus';})}], maxSection=Math.max(1,...by.map(function(x){return x.n;}));
-      sections.innerHTML=by.map(function(x){return '<div style="width:100%;text-align:left;margin:10px 0"><div style="display:flex;justify-content:space-between"><b>'+x.name+'</b><span>'+x.n+'</span></div><div style="height:12px;background:#EEF2F8;border-radius:8px;overflow:hidden;margin-top:5px"><div style="height:100%;width:'+Math.round(x.n/maxSection*100)+'%;background:#4F7EDB;border-radius:8px"></div></div></div>';}).join('') + '<p class="muted">Counts are recorded events, not unique people.</p>';
+      var sectionData = summary.sections && typeof summary.sections === 'object' ? summary.sections : {};
+      var names = Object.keys(sectionData).sort();
+      var maxSection = Math.max(1,...names.map(function(k){return Number(sectionData[k])||0;}));
+      sections.innerHTML = names.length ? names.map(function(name){
+        var total = Number(sectionData[name])||0;
+        return '<div style="width:100%;text-align:left;margin:10px 0"><div style="display:flex;justify-content:space-between"><b>'+esc(name)+'</b><span>'+total+'</span></div><div style="height:12px;background:#EEF2F8;border-radius:8px;overflow:hidden;margin-top:5px"><div style="height:100%;width:'+Math.round(total/maxSection*100)+'%;background:#4F7EDB;border-radius:8px"></div></div></div>';
+      }).join('') + '<p class="muted">Counts are recorded events, not unique people.</p>' : '<b>No section activity recorded for this period</b>';
     }
-    if (!events.length && daily) daily.innerHTML='<b>No events recorded for this period</b><p class="muted">New events appear after users run an updated app build.</p>';
-    toast('Analytics updated: '+events.length+' events');
+    toast('Analytics updated: '+Number(summary.events_total||0)+' events');
   } catch (err) {
     if (daily) daily.innerHTML='<b>Could not load analytics</b><p class="muted">'+esc(err.message)+'</p>';
+    if (sections) sections.innerHTML='<b>Analytics summary unavailable</b>';
     toast('Analytics error: '+err.message);
   }
 }
@@ -1955,6 +1960,21 @@ async function sbFetch(path, opts) {
   }
   return raw;
 }
+async function sbFetchPage(path) {
+  var base = cfg.sbUrl.replace(/\\/+$/, '');
+  var res = await adminFetch(base + path, {headers:{'Prefer':'count=exact'}}, 12000);
+  if (!res.ok) {
+    var message = '';
+    try { var errorBody = await res.json(); message = errorBody.message || errorBody.error_description || ''; } catch (_) {}
+    throw new Error('Supabase ' + res.status + (message ? ': ' + message : ''));
+  }
+  var contentRange = res.headers.get('content-range') || '';
+  var totalMatch = contentRange.match(/\\/(\\d+|\\*)$/);
+  var total = totalMatch && totalMatch[1] !== '*' ? Number(totalMatch[1]) : null;
+  var raw = await res.text();
+  var rows = raw && raw.trim() ? JSON.parse(raw) : [];
+  return {rows:Array.isArray(rows)?rows:[], total:Number.isFinite(total)?total:0};
+}
 async function sbFetchRetryOnce(path, opts) {
   opts = opts || {};
   var base = cfg.sbUrl.replace(/\/+$/, '');
@@ -1991,7 +2011,10 @@ async function sbLogin(email, password) {
   catch (err) { throw new Error('Login token received, but admin verification failed: ' + (err.message || String(err))); }
 }
 async function loadSubs() {
-  subs = await sbFetch('/rest/v1/route_submissions?select=*&order=created_at.desc&limit=300');
+  var offset = reviewPage * 50;
+  var page = await sbFetchPage('/rest/v1/route_submissions?select=*&status=eq.' + encodeURIComponent(reviewStatus) + '&order=created_at.desc&limit=50&offset=' + offset);
+  subs = page.rows;
+  reviewTotal = page.total;
 }
 function subCardValues(i) {
   var card = document.querySelector('[data-sub="' + i + '"]'), times = [];
@@ -2049,24 +2072,43 @@ function warnNearSubmittedPlaces(names) {
 }
 // ============ Community submissions + Book Bus operators ============
 async function loadCommunity() {
-  var specs = [
-    ['corrections','correction_submissions'],
-    ['feedback','feedback_submissions'],
-    ['busSubmissions','bus_operator_submissions'],
-    ['operators','bus_operators'],
-    ['categories','bus_categories']
-  ];
   var failed = [];
-  for (var i = 0; i < specs.length; i++) {
+  var specs = [['corrections','correction_submissions'],['feedback','feedback_submissions'],['busSubmissions','bus_operator_submissions']];
+  var offset = communityPage * 50;
+  var jobs = specs.map(async function(spec) {
     try {
-      community[specs[i][0]] = await sbFetch('/rest/v1/' + specs[i][1] + '?select=*&order=created_at.desc&limit=500');
+      var page = await sbFetchPage('/rest/v1/' + spec[1] + '?select=*&status=eq.' + encodeURIComponent(communityStatus) + '&order=created_at.desc&limit=50&offset=' + offset);
+      community[spec[0]] = page.rows;
+      communityPageTotals[spec[0]] = page.total;
     } catch (e) {
-      community[specs[i][0]] = [];
-      failed.push(specs[i][1] + ' (' + e.message + ')');
+      community[spec[0]] = [];
+      communityPageTotals[spec[0]] = 0;
+      failed.push(spec[1] + ' (' + e.message + ')');
     }
-  }
+  });
+  jobs.push((async function() {
+    try {
+      community.operators = await sbFetch('/rest/v1/bus_operators?select=*&order=created_at.desc&limit=500');
+      community.categories = await sbFetch('/rest/v1/bus_categories?select=*&order=name.asc&limit=500');
+    } catch (e) { failed.push('operator directory (' + e.message + ')'); }
+  })());
+  jobs.push((async function() {
+    try {
+      var counts = await sbFetch('/rest/v1/rpc/admin_review_counts', {method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+      reviewCounts = counts.route_submissions || reviewCounts;
+      communityCounts = {corrections:counts.corrections || {},feedback:counts.feedback || {},busSubmissions:counts.bus_submissions || {}};
+    } catch (e) { failed.push('review counts (' + e.message + ')'); }
+  })());
+  await Promise.all(jobs);
   community._failed = failed;
-  if (failed.length) toast('Some tables could not load: ' + failed.join('; ') + '. Check the table and its permissions in Supabase, then Refresh.');
+}
+function adminPagerHtml(kind, page, total) {
+  total = Number(total) || 0;
+  var pages = Math.max(1, Math.ceil(total / 50));
+  return '<div class="toolbar" style="justify-content:flex-end;align-items:center;margin-top:16px">' +
+    '<span class="muted" style="margin-right:auto">Showing page ' + (page + 1) + ' of ' + pages + ' · ' + total + ' total requests</span>' +
+    '<button class="btn" data-act="' + kind + '-page" data-direction="-1" ' + (page <= 0 ? 'disabled' : '') + '>Previous</button>' +
+    '<button class="btn" data-act="' + kind + '-page" data-direction="1" ' + (page + 1 >= pages ? 'disabled' : '') + '>Next</button></div>';
 }
 function viewSupabaseSignIn() {
   return '<div class="bus-page-head"><div><h2>Supabase sign-in</h2><p class="muted">Sign in with the admin account to load and review submitted information.</p></div></div>' +
@@ -2078,12 +2120,11 @@ function viewSupabaseSignIn() {
 function viewBusRequests() {
   if (!sbToken) return viewSupabaseSignIn();
   if (!subs) return '<div class="card"><p class="muted">Loading bus route submissions…</p><button class="btn" data-act="sb-refresh">Refresh</button></div>';
-  var counts={pending:0,reviewed:0,approved:0,rejected:0,deleted:0};
-  subs.forEach(function(x){if(counts[x.status]!==undefined) counts[x.status]++;});
+  var counts=reviewCounts;
   var html='<div class="bus-page-head"><div><h2>Bus Route Requests</h2><p class="muted">New public route submissions are reviewed here. Approval updates route data; publish when you are ready to make approved changes live.</p></div><div><button class="btn" data-act="sb-refresh">Refresh</button> <button class="btn" data-act="sb-logout">Sign out</button></div></div>';
   html+='<div class="chips">'+['pending','reviewed','approved','rejected','deleted'].map(function(st){return '<button class="btn '+(reviewStatus===st?'primary':'')+'" data-act="review-status" data-status="'+st+'">'+(st==='reviewed'?'Reviewed':st[0].toUpperCase()+st.slice(1))+' <span class="badge gray">'+counts[st]+'</span></button>';}).join('')+'</div>';
   var rows=subs.map(function(x,i){return {s:x,index:i};}).filter(function(x){return x.s.status===reviewStatus;});
-  if(!rows.length) return html+'<div class="card"><h2>No '+esc(reviewStatus)+' route requests</h2><p class="muted">There are no submissions in this status right now.</p></div>';
+  if(!rows.length) return html+'<div class="card"><h2>No '+esc(reviewStatus)+' route requests</h2><p class="muted">There are no submissions in this status right now.</p></div>'+adminPagerHtml('review',reviewPage,reviewTotal);
   return html+rows.map(function(x){
     var r=x.s, from=r.from_text||pname(placeById(r.from_id))||r.from_id||'Missing start', to=r.to_text||pname(placeById(r.to_id))||r.to_id||'Missing destination';
     var detailKey='bus-sub-'+x.index;
@@ -2094,7 +2135,7 @@ function viewBusRequests() {
       : (r.status==='pending'?'<button class="btn primary" data-act="sb-approve" data-i="'+x.index+'">Open review</button><button class="btn danger" data-act="sb-reject" data-i="'+x.index+'">Reject</button>':r.status==='reviewed'?'<span class="badge">Reviewed</span><button class="btn primary" data-act="sb-approve" data-i="'+x.index+'">Open review</button><button class="btn" data-act="sb-status-pending" data-i="'+x.index+'">Move to Pending</button>':r.status==='deleted'?'<span class="badge gray">Deleted</span><button class="btn" data-act="sb-status-pending" data-i="'+x.index+'">Restore</button>':'<span class="badge">'+esc(r.status==='approved'?'Approved':'Rejected')+'</span><button class="btn" data-act="sb-status-pending" data-i="'+x.index+'">Move to Pending</button>');
     var deletedNotice=routeDeleted?'<div class="alert warn"><b>This route has already been deleted.</b><br>This request is kept for history. It cannot be approved or published to recreate the deleted route.</div>':'';
     return '<div class="card request-card" data-sub="'+x.index+'" data-request-card="'+detailKey+'" style="padding:7px 12px;margin-bottom:5px"><div class="request-row"><div class="request-title" title="'+esc(from+' → '+to)+'">'+esc(from)+' → '+esc(to)+'</div><div class="request-summary">'+esc(r.service_name||'Service not provided')+' · '+esc(r.start_time||'Time unknown')+'</div><div class="request-summary">Submitted '+esc(new Date(r.created_at).toLocaleString())+' · '+esc(r.phone||'No phone')+' · '+esc(r.status)+'</div><div class="request-actions" style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap"><button class="btn sm" data-act="community-toggle-details" data-detail="'+detailKey+'">Details ▾</button>'+routeActions+'<button class="btn danger" data-act="sb-delete" data-i="'+x.index+'">Delete</button></div></div><div class="request-details">'+deletedNotice+'<div class="row2"><div><label>Service</label><div>'+esc(r.service_name||'Not provided')+'</div></div><div><label>Departure</label><div><b>'+esc(r.start_time||'Not provided')+'</b></div></div></div><label>Stops and timings</label>'+stopDetails+'</div></div>';
-  }).join('');
+  }).join('')+adminPagerHtml('review',reviewPage,reviewTotal);
 }
 function viewCommunity(mode) {
   if (!sbToken) return viewSupabaseSignIn();
@@ -2111,9 +2152,8 @@ function viewCommunity(mode) {
     ['feedback','Feedback'],
     ['busSubmissions','Bus operator listings']
   ];
-  var counts = {};
-  sections.forEach(function(p){ counts[p[0]] = {pending:0,approved:0,rejected:0}; });
-  all.forEach(function(x){ if(counts[x._kind] && counts[x._kind][x.status] !== undefined) counts[x._kind][x.status]++; });
+  var counts = communityCounts;
+  function communityQueueTotal(key) { var c=counts[key]||{}; return Object.keys(c).reduce(function(sum,k){return sum+(Number(c[k])||0);},0); }
   function matchesMode(x) {
     var textValue = (x.category||'') + ' ' + (x.message||'');
     if (mode === 'bus' || mode === 'busDirectory') return mode === 'bus' ? x._kind === 'busSubmissions' : false;
@@ -2122,11 +2162,12 @@ function viewCommunity(mode) {
     return communitySection === 'all' || x._kind === communitySection;
   }
   var html = '<div class="toolbar"><span class="grow muted">' + esc(mode === 'bus' ? 'Review Add Your Bus submissions. Manual operator management is in Operator Directory.' : mode === 'busDirectory' ? 'Manage published bus operators separately from submitted requests.' : mode === 'corrections' ? 'Route correction requests only.' : mode === 'feedback' ? 'General feedback, suggestions and data deletion requests.' : 'Requests grouped by category.') + '</span><button class="btn" data-act="community-refresh">Refresh</button>' + (sbToken ? '<button class="btn" data-act="sb-logout">Sign out</button>' : '') + '</div>';
-  if (!mode) html += '<div class="chips">' + sections.map(function(p){return '<button class="btn '+(communitySection===p[0]?'primary':'')+'" data-act="community-section" data-section="'+p[0]+'">'+p[1]+' ('+((community[p[0]]||[]).length)+')</button>';}).join('') + '</div>';
+  if (!mode) html += '<div class="chips">' + sections.map(function(p){return '<button class="btn '+(communitySection===p[0]?'primary':'')+'" data-act="community-section" data-section="'+p[0]+'">'+p[1]+' ('+(p[0]==='all'?communityQueueTotal('corrections')+communityQueueTotal('feedback')+communityQueueTotal('busSubmissions'):communityQueueTotal(p[0]))+')</button>';}).join('') + '</div>';
   if (community._failed && community._failed.length) html = '<div class="card" style="border-color:#c0392b"><b>Some tables failed to load:</b><br>' + community._failed.map(esc).join('<br>') + '<br><span class="muted">Tables failed to load: ' + community._failed.map(esc).join(', ') + '. Check the error and refresh.</span></div>' + html;
   if (mode !== 'busDirectory') {
   var scoped = all.filter(matchesMode);
-  var selectedCounts = scoped.reduce(function(total,x){ if(total[x.status] !== undefined) total[x.status]++; return total; }, {pending:0,reviewed:0,approved:0,rejected:0});
+  var countKey = mode==='bus'?'busSubmissions':mode==='corrections'?'corrections':mode==='feedback'?'feedback':communitySection;
+  var selectedCounts = counts[countKey] || {pending:0,reviewed:0,approved:0,rejected:0};
   html += '<div class="toolbar">' + ['pending','reviewed','approved','rejected'].map(function(st){ return '<button class="btn '+(communityStatus===st?'primary':'')+'" data-act="community-status" data-status="'+st+'">'+(st==='reviewed'?'Seen':st[0].toUpperCase()+st.slice(1))+' ('+selectedCounts[st]+')</button>'; }).join('') + '</div>';
   var filtered = scoped.filter(function(x){ return x.status === communityStatus; });
   if (!filtered.length) html += '<div class="card"><p class="muted">No '+esc(communityStatus)+' requests match this filter.</p></div>';
@@ -2168,6 +2209,7 @@ function viewCommunity(mode) {
     var detailKey=String(x._kind)+'-'+String(x.id);
     html += '<div class="card request-card" data-request-card="'+esc(detailKey)+'" style="padding:7px 12px;margin-bottom:5px"><div class="request-row"><div class="request-title" title="'+esc(cardTitle)+'">'+esc(cardTitle)+'</div><div class="request-summary" title="'+esc(summary||'')+'">'+esc(summary||'No summary')+'</div><div class="request-summary">'+esc(cardMeta)+'</div><div class="request-actions" style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap"><button class="btn sm" data-act="community-toggle-details" data-detail="'+esc(detailKey)+'">Details ▾</button>'+actions+'</div></div><div class="request-details">'+details+'</div></div>';
   });
+  if (mode !== 'busDirectory') html += adminPagerHtml('community',communityPage,communityPageTotals[countKey]||0);
   }
   if (mode === 'busDirectory') {
     var editingOperator=operatorEditingId?community.operators.find(function(o){return String(o.id)===String(operatorEditingId);}):null;
@@ -2190,10 +2232,10 @@ function viewReview() {
   [['corrections','Route corrections'],['feedback','Feedback'],['busSubmissions','Book Bus / Add Your Bus']].forEach(function(pair){
     (community[pair[0]]||[]).forEach(function(x){x._kind=pair[0];x._label=pair[1];all.push(x);});
   });
-  var pendingRoutes=(subs||[]).filter(function(x){return x.status==='pending';}).length;
-  var pendingCorrections=all.filter(function(x){return x.status==='pending' && x._kind==='corrections';}).length;
-  var pendingBus=all.filter(function(x){return x.status==='pending' && x._kind==='busSubmissions';}).length;
-  var pendingFeedback=all.filter(function(x){return x.status==='pending' && x._kind==='feedback';}).length;
+  var pendingRoutes=Number(reviewCounts.pending)||0;
+  var pendingCorrections=Number(communityCounts.corrections.pending)||0;
+  var pendingBus=Number(communityCounts.busSubmissions.pending)||0;
+  var pendingFeedback=Number(communityCounts.feedback.pending)||0;
   return '<div class="bus-page-head"><div><h2>Review Center</h2><p class="muted">A clear overview of incoming information. Open the relevant section to review each request type; nothing here is a booking queue.</p></div><button class="btn" data-act="community-refresh">Refresh all</button></div>'+
     '<div class="bus-route-stats">'+
     '<div class="bus-route-stat"><div class="iconbox">↗</div><div><strong>'+pendingRoutes+'</strong><span>Pending bus route requests</span><button class="btn sm" data-act="tab" data-t="busRequests">Open requests →</button></div></div>'+
@@ -3066,6 +3108,7 @@ document.addEventListener('click', async function (e) {
           });
         }
       } catch (_) {}
+      stopAdminAutoPolling();
       saveAdminSession({});
       sbRefreshToken = null;
       try { localStorage.removeItem(ADMIN_SESSION_KEY); } catch (_) {}
@@ -3083,7 +3126,9 @@ document.addEventListener('click', async function (e) {
       render();
     }
     else if (act === 'sb-refresh') { subs = null; render(); await Promise.allSettled([loadSubs(), loadCommunity()]); render(); }
-    else if (act === 'review-status') { reviewStatus = b.getAttribute('data-status'); render(); }
+    else if (act === 'review-status') { reviewStatus = b.getAttribute('data-status'); reviewPage=0; await loadSubs(); render(); }
+    else if (act === 'review-page') { reviewPage=Math.max(0,reviewPage+Number(b.getAttribute('data-direction')||0)); await loadSubs(); render(); }
+    else if (act === 'community-page') { communityPage=Math.max(0,communityPage+Number(b.getAttribute('data-direction')||0)); await loadCommunity(); render(); }
     else if (act === 'sb-status-pending') {
       var pendingSub=subs&&subs[i];if(!pendingSub){toast('Request not found. Refresh the list.');return;}
       if(isRouteDeletedSubmission(pendingSub)){toast('This route has already been deleted. The request is retained for history and cannot be reopened for approval.');return;}
@@ -3260,7 +3305,7 @@ document.addEventListener('click', async function (e) {
       await sbFetch('/rest/v1/feedback_submissions?id=eq.'+encodeURIComponent(fid),{method:'PATCH',headers:{Prefer:'return=minimal'},body:JSON.stringify({status:seen?'reviewed':'pending',reviewed_at:seen?stamp:null})});
       feedback.status=seen?'reviewed':'pending';feedback.reviewed_at=seen?stamp:null;communityStatus=seen?'reviewed':'pending';toast(seen?'Feedback marked as seen.':'Feedback moved back to unseen.');render();return;
     }
-    else if (act === 'community-status') { communityStatus = b.getAttribute('data-status'); render(); }
+    else if (act === 'community-status') { communityStatus = b.getAttribute('data-status'); communityPage=0; await loadCommunity(); render(); }
     else if (act === 'community-section') { communitySection = b.getAttribute('data-section') || 'corrections'; render(); }
     else if (act === 'community-reject' || act === 'community-approve') {
       var kind = b.getAttribute('data-kind'), cid = b.getAttribute('data-id');
@@ -3457,7 +3502,7 @@ document.addEventListener('change',async function(e){
 // Wait until the panel is in a safe state so an open editor or unsaved form is not overwritten.
 function canApplyMdmAutoSync() {
   return !!sbToken && !!data && !dirty && !editing && !routeReviewEditor &&
-    !communityReviewEditor && !operatorFormOpen && !publishOpen &&
+    !communityReviewEditor && !operatorFormOpen && !publishOpen && adminPollingActive() &&
     ['dashboard','bus','places','routes'].indexOf(tab) >= 0;
 }
 async function pollMdmAutoSync() {
@@ -3478,7 +3523,8 @@ async function pollMdmAutoSync() {
 }
 function startMdmAutoSync() {
   if (mdmAutoSyncTimer) clearInterval(mdmAutoSyncTimer);
-  mdmAutoSyncTimer = setInterval(pollMdmAutoSync, 10000);
+  if (!adminPollingActive()) return;
+  mdmAutoSyncTimer = setInterval(pollMdmAutoSync, 30000);
 }
 
 // Review Center queues are stored in Supabase, separately from the MDM route-change log.
@@ -3486,7 +3532,7 @@ function startMdmAutoSync() {
 // without a manual refresh. Never redraw while a reviewer is editing a request.
 function canPollReviewQueues() {
   return !!sbToken && !authRestoring &&
-    ['review','busRequests','addBus','corrections','feedbackReview'].indexOf(tab) >= 0 &&
+    adminPollingActive() && ['review','busRequests','addBus','corrections','feedbackReview'].indexOf(tab) >= 0 &&
     !routeReviewEditor && !communityReviewEditor && !operatorFormOpen && !publishOpen;
 }
 function reviewQueueSignature() {
@@ -3520,8 +3566,28 @@ async function pollReviewQueues() {
 }
 function startReviewQueueAutoSync() {
   if (reviewQueueAutoSyncTimer) clearInterval(reviewQueueAutoSyncTimer);
-  reviewQueueAutoSyncTimer = setInterval(pollReviewQueues, 10000);
+  if (!adminPollingActive()) return;
+  reviewQueueAutoSyncTimer = setInterval(pollReviewQueues, 30000);
 }
+function adminPollingActive() {
+  return (!document.visibilityState || document.visibilityState === 'visible') && (!navigator || navigator.onLine !== false);
+}
+function stopAdminAutoPolling() {
+  if (mdmAutoSyncTimer) clearInterval(mdmAutoSyncTimer);
+  if (reviewQueueAutoSyncTimer) clearInterval(reviewQueueAutoSyncTimer);
+  mdmAutoSyncTimer = null;
+  reviewQueueAutoSyncTimer = null;
+}
+function refreshAdminPollingLifecycle() {
+  if (!sbToken || !adminPollingActive()) { stopAdminAutoPolling(); return; }
+  startMdmAutoSync();
+  startReviewQueueAutoSync();
+  pollMdmAutoSync();
+  pollReviewQueues();
+}
+document.addEventListener('visibilitychange', refreshAdminPollingLifecycle);
+window.addEventListener('online', refreshAdminPollingLifecycle);
+window.addEventListener('offline', refreshAdminPollingLifecycle);
 
 // ============ Start ============
 // Restore the refresh token on reload, rotate it, verify the single owner account,
