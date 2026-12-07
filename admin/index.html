@@ -2154,7 +2154,7 @@ function viewCommunity(mode) {
     ['busSubmissions','Bus operator listings']
   ];
   var counts = communityCounts;
-  function communityQueueTotal(key) { var c=counts[key]||{}; return Object.keys(c).reduce(function(sum,k){return sum+(Number(c[k])||0);},0); }
+  function communityQueueTotal(key) { var c=counts[key]||{}; return ['pending','reviewed','approved','rejected'].reduce(function(sum,k){return sum+(Number(c[k])||0);},0); }
   function matchesMode(x) {
     var textValue = (x.category||'') + ' ' + (x.message||'');
     if (mode === 'bus' || mode === 'busDirectory') return mode === 'bus' ? x._kind === 'busSubmissions' : false;
