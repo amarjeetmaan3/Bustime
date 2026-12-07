@@ -415,7 +415,8 @@ var snapshotVersion = 74;
 var sharedBaseData = null;
 var mdmRevisionCursor = 0, mdmAutoSyncTimer = null, mdmAutoSyncBusy = false, mdmSyncError = null, mdmStaleWarning = '';
 var recycleBinItems = [];
-var tab = 'settings';
+var tab = 'dashboard';
+var routeSort = 'departure';
 var contentSettings = {terms_enabled:true,terms:{en:'',hi:'',pa:''},popup_enabled:true,popup:{en:'',hi:'',pa:''},popup_seconds:5,ticker_enabled:true,ticker:{en:'',hi:'',pa:''},update_notifications_enabled:false};
 var sbToken = null, sbRefreshToken = null, subs = null, subsError = '';
 var reviewQueueAutoSyncTimer = null, reviewQueueAutoSyncBusy = false;
@@ -773,8 +774,32 @@ window.addEventListener('beforeunload', function (e) { if (dirty) { e.preventDef
 var TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 function fmtTime(t) {
   if (!t) return '-';
-  var h = parseInt(t.slice(0, 2), 10), m = t.slice(3, 5);
+  var match = String(t).match(/^(\d{1,2}):(\d{2})/);
+  if (!match) return String(t);
+  var h = Number(match[1]), m = match[2];
+  if (h > 23 || Number(m) > 59) return String(t);
   return ((h % 12) || 12) + ':' + m + ' ' + (h < 12 ? 'AM' : 'PM');
+}
+function fmtDateTimeIST(value) {
+  if (!value) return '—';
+  var date = new Date(value);
+  if (isNaN(date.getTime())) return '—';
+  return date.toLocaleString('en-IN', {timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true});
+}
+function istDateKey(date) {
+  var parts = new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(date);
+  var values = {};
+  parts.forEach(function(part){if(part.type!=='literal')values[part.type]=part.value;});
+  return values.year+'-'+values.month+'-'+values.day;
+}
+function dateAtIST(dateKey, endOfDay) {
+  return new Date(dateKey + (endOfDay ? 'T23:59:59.999+05:30' : 'T00:00:00+05:30'));
+}
+function routeTimeMinutes(value) {
+  var match = String(value || '').match(/^(\d{1,2}):(\d{2})/);
+  if (!match) return Number.POSITIVE_INFINITY;
+  var hour=Number(match[1]), minute=Number(match[2]);
+  return hour<=23 && minute<=59 ? hour*60+minute : Number.POSITIVE_INFINITY;
 }
 
 // ============ Data (Supabase is the single source of truth) ============
@@ -914,7 +939,7 @@ function historyChanged(row) {
 }
 function viewHistory() {
   var s = historyState, sm = syncMonitorState, last = 0, html;
-  var cur = s.state ? 'Current revision ' + s.state.revision + (s.state.published_at ? ' · last published ' + new Date(s.state.published_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '') : '';
+  var cur = s.state ? 'Current revision ' + s.state.revision + (s.state.published_at ? ' · last published ' + fmtDateTimeIST(s.state.published_at) : '') : '';
   var pending = sm.errors.filter(function(x){return x.status==='pending';}).length;
   var failedDevices = sm.devices.filter(function(x){return String(x.last_error == null ? '' : x.last_error).trim().length > 0;}).length;
   html = '<div class="bus-page-head"><div><h2>History & Sync Monitoring</h2><p class="muted">Permanent record of every published place and route change. ' + esc(cur) + '</p></div>' +
@@ -930,10 +955,10 @@ function viewHistory() {
   if (sm.error) html += '<p class="alert err">Could not load Sync Monitoring: ' + esc(sm.error) + '</p>';
   if (sm.loading) html += '<p class="muted">Loading device sync information…</p>';
   html += '<h4>Devices</h4><div class="tablewrap"><table><thead><tr><th>Device</th><th>App</th><th>Last Sync Revision</th><th>Last Seen</th><th>Last Error</th></tr></thead><tbody>' +
-    (sm.devices.map(function(d){return '<tr><td><b>' + esc(String(d.device_id||'').slice(0,8)) + '</b><div class="route-subline">' + esc(d.device_id||'') + '</div></td><td>' + esc(d.app_version||'—') + '</td><td>' + esc(d.last_success_revision||0) + '</td><td>' + esc(d.last_seen_at ? new Date(d.last_seen_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}) : '—') + '</td><td>' + esc(d.last_error||'—') + '</td></tr>';}).join('') ||
+    (sm.devices.map(function(d){return '<tr><td><b>' + esc(String(d.device_id||'').slice(0,8)) + '</b><div class="route-subline">' + esc(d.device_id||'') + '</div></td><td>' + esc(d.app_version||'—') + '</td><td>' + esc(d.last_success_revision||0) + '</td><td>' + esc(d.last_seen_at ? fmtDateTimeIST(d.last_seen_at) : '—') + '</td><td>' + esc(d.last_error||'—') + '</td></tr>';}).join('') ||
       '<tr><td colspan="5" class="empty">No device sync reports received yet.</td></tr>') + '</tbody></table></div>';
   html += '<h4>Failed Change Records</h4><div class="tablewrap"><table><thead><tr><th>Status</th><th>Device</th><th>Revision</th><th>Record</th><th>Error</th><th>Attempts</th><th>Next Retry</th><th>Action</th></tr></thead><tbody>' +
-    (sm.errors.map(function(x){var retry=x.status==='pending'?'<button class="btn sm" data-act="sync-error-retry" data-device="' + esc(x.device_id) + '" data-revision="' + Number(x.revision) + '" data-type="' + esc(x.entity_type) + '" data-id="' + esc(x.entity_id) + '">Retry now</button>':'—';return '<tr><td><span class="badge gray">' + esc(x.status) + '</span></td><td>' + esc(String(x.device_id||'').slice(0,8)) + '</td><td>' + esc(x.revision) + '</td><td>' + esc(x.entity_type + ' · ' + x.entity_id) + '</td><td>' + esc(x.error_code + ': ' + (x.error_message||'')) + '</td><td>' + esc(x.attempts) + '</td><td>' + esc(x.next_retry_at ? new Date(x.next_retry_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}) : '—') + '</td><td>' + retry + '</td></tr>';}).join('') ||
+    (sm.errors.map(function(x){var retry=x.status==='pending'?'<button class="btn sm" data-act="sync-error-retry" data-device="' + esc(x.device_id) + '" data-revision="' + Number(x.revision) + '" data-type="' + esc(x.entity_type) + '" data-id="' + esc(x.entity_id) + '">Retry now</button>':'—';return '<tr><td><span class="badge gray">' + esc(x.status) + '</span></td><td>' + esc(String(x.device_id||'').slice(0,8)) + '</td><td>' + esc(x.revision) + '</td><td>' + esc(x.entity_type + ' · ' + x.entity_id) + '</td><td>' + esc(x.error_code + ': ' + (x.error_message||'')) + '</td><td>' + esc(x.attempts) + '</td><td>' + esc(x.next_retry_at ? fmtDateTimeIST(x.next_retry_at) : '—') + '</td><td>' + retry + '</td></tr>';}).join('') ||
       '<tr><td colspan="8" class="empty">' + (sm.loading?'Loading…':'No matching sync errors.') + '</td></tr>') + '</tbody></table></div></div>';
   if (s.error) html += '<div class="card"><p class="muted">Could not load history: ' + esc(s.error) + '</p></div>';
   html += '<div class="card"><h3>Filter History</h3><div class="form-grid">' +
@@ -948,7 +973,7 @@ function viewHistory() {
     (s.items.map(function (row) {
       var showRev = row.revision !== last; last = row.revision;
       var op = row.operation === 'delete' ? '<span class="badge gray">delete</span>' : '<span class="badge">upsert</span>';
-      return '<tr><td>' + (showRev ? '<b>' + esc(row.revision) + '</b>' : '') + '</td><td>' + (showRev ? esc(new Date(row.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })) : '') +
+      return '<tr><td>' + (showRev ? '<b>' + esc(row.revision) + '</b>' : '') + '</td><td>' + (showRev ? esc(fmtDateTimeIST(row.created_at)) : '') +
         '</td><td><span class="badge gray">' + esc(row.source === 'web_admin' ? 'Web Admin' : (row.source === 'android_app' ? 'Android App' : 'Legacy / Unknown')) + '</span></td><td><span class="badge gray">' + esc(row.entity_type) + '</span></td><td><b>' + esc(historyLabel(row)) + '</b><div class="route-subline">ID: ' + esc(row.entity_id) + '</div></td><td>' + op +
         '</td><td>' + esc(historyChanged(row)) + '</td></tr>';
     }).join('') || '<tr><td colspan="7" class="empty">' + (s.loading ? 'Loading…' : 'No history yet.') + '</td></tr>') + '</tbody></table></div>';
@@ -1516,13 +1541,23 @@ function viewDashboard() {
   data.places = Array.isArray(data.places) ? data.places : [];
   data.routes = Array.isArray(data.routes) ? data.routes : [];
   var stands = data.places.filter(function (p) { return p.kind === 'stand'; }).length;
+  var hiddenRoutes = data.routes.filter(function (r) { return !!r.hidden; }).length;
+  var pendingRoutes = Number(reviewCounts.pending) || 0;
+  var pendingCorrections = Number(communityCounts.corrections.pending) || 0;
+  var pendingFeedback = Number(communityCounts.feedback.pending) || 0;
+  var pendingBus = Number(communityCounts.busSubmissions.pending) || 0;
+  var pendingReviews = pendingRoutes + pendingCorrections + pendingFeedback + pendingBus;
   var v = validate();
-  return '<div class="stats">' +
-    stat(data.places.length, 'Places (' + stands + ' bus stands)') + stat(data.routes.length, 'Bus routes') + '</div>' +
-    '<div class="card"><h2>Data health</h2><p class="muted">Current revision: ' + baseVersion + ' · Snapshot version: ' + snapshotVersion + '. ' +
-    (mdmStaleWarning ? mdmStaleWarning : (dirty ? 'You have unpublished changes.' : 'Everything is published.')) + '</p>' + reportHtml(v) + '</div>' +
-    '<div class="card"><h2>How it works</h2><p class="muted">Edit bus stops and routes here, then press <b>Publish</b>. ' +
-    'The app picks up the new data the next time it opens. No new APK is needed for data changes.</p></div>';
+  return '<div class="bus-page-head"><div><h2>Dashboard Overview</h2><p class="muted">A quick view of BusTime data, review workload and publishing health.</p></div><button class="btn" data-act="community-refresh">Refresh review counts</button></div>' +
+    '<div class="stats">' + stat(data.places.length, 'Total places') + stat(stands, 'Bus stands') + stat(data.routes.length, 'Total bus routes') +
+    stat(hiddenRoutes, 'Hidden routes') + stat(pendingReviews, 'Pending reviews') + stat(pendingRoutes, 'Pending route submissions') +
+    stat(pendingCorrections, 'Pending corrections') + stat(pendingBus + pendingFeedback, 'Other pending requests') + '</div>' +
+    '<div class="card"><h2>Publishing Overview</h2><p class="muted">Current revision: ' + baseVersion + ' · Snapshot revision: ' + snapshotVersion + ' · Timestamps use IST.</p>' +
+    '<p>' + (mdmStaleWarning ? '<span class="badge amber">Sync warning</span> ' + esc(mdmStaleWarning) : dirty ? '<span class="badge amber">Unpublished changes</span> Changes are waiting to be published.' : '<span class="badge green">Published</span> No local changes are waiting to be published.') + '</p>' + reportHtml(v) + '</div>' +
+    '<div class="card"><h2>Quick Actions</h2><div class="toolbar" style="margin:12px 0 0">' +
+    '<button class="btn primary" data-act="tab" data-t="routes">Manage Routes</button><button class="btn" data-act="tab" data-t="places">Manage Places</button>' +
+    '<button class="btn" data-act="tab" data-t="review">Open Review Center (' + pendingReviews + ')</button><button class="btn" data-act="tab" data-t="history">View History &amp; Sync</button>' +
+    '</div><p class="muted">Routine data changes are published through Web Admin. They do not require a new Android APK.</p></div>';
 }
 function stat(n, label) { return '<div class="stat"><b>' + n + '</b><span>' + esc(label) + '</span></div>'; }
 
@@ -1552,16 +1587,16 @@ async function loadAnalytics() {
   var period = document.getElementById('analyticsPeriod');
   var fromInput = document.getElementById('analyticsFrom');
   var toInput = document.getElementById('analyticsTo');
-  var now = new Date(), start = new Date(now);
-  if (period && period.value === 'today') start.setHours(0,0,0,0);
-  else if (period && period.value === '30') start.setDate(start.getDate()-29);
+  var now = new Date(), todayIST = istDateKey(now), startKey = todayIST;
+  if (period && period.value === '30') { var monthStart = dateAtIST(todayIST, false); monthStart.setUTCDate(monthStart.getUTCDate()-29); startKey = istDateKey(monthStart); }
+  else if (period && period.value === '7') { var weekStart = dateAtIST(todayIST, false); weekStart.setUTCDate(weekStart.getUTCDate()-6); startKey = istDateKey(weekStart); }
   else if (period && period.value === 'custom') {
     if (!fromInput.value || !toInput.value) return;
-    start = new Date(fromInput.value + 'T00:00:00');
-    now = new Date(toInput.value + 'T23:59:59.999');
-    if (start > now) { toast('Start date must be on or before end date.'); return; }
-  } else start.setDate(start.getDate()-6);
-  if (period && period.value !== 'custom') start.setHours(0,0,0,0);
+    startKey = fromInput.value;
+    if (startKey > toInput.value) { toast('Start date must be on or before end date.'); return; }
+    now = dateAtIST(toInput.value, true);
+  }
+  var start = dateAtIST(startKey, false);
   var daily = document.getElementById('analyticsDaily'), sections = document.getElementById('analyticsSections');
   if (!sbToken) {
     cards.innerHTML = analyticsStat('—','App installations','Admin sign-in required') + analyticsStat('—','App sessions','Admin sign-in required') + analyticsStat('—','Bus searches','Admin sign-in required') + analyticsStat('—','Contact actions','Admin sign-in required') + analyticsStat('—','Ad earnings','AdMob reporting not connected');
@@ -1570,8 +1605,7 @@ async function loadAnalytics() {
     return;
   }
   try {
-    var timezone = 'UTC';
-    try { timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch (_) {}
+    var timezone = 'Asia/Kolkata';
     var summary = await sbFetch('/rest/v1/rpc/admin_analytics_summary', {
       method:'POST', headers:{'Content-Type':'application/json'},
       body:JSON.stringify({p_start:start.toISOString(),p_end:now.toISOString(),p_timezone:timezone})
@@ -1654,6 +1688,20 @@ function viewRoutes() {
     var t = (from + ' ' + to + ' ' + (x.r.service || '') + ' ' + x.r.time + ' ' + x.r.from + ' ' + x.r.to).toLowerCase();
     return !q || t.indexOf(q) >= 0;
   });
+  rows.sort(function(a,b){
+    var av, bv;
+    if(routeSort==='from') { av=pname(placeById(a.r.from)).toLocaleLowerCase(); bv=pname(placeById(b.r.from)).toLocaleLowerCase(); }
+    else if(routeSort==='to') { av=pname(placeById(a.r.to)).toLocaleLowerCase(); bv=pname(placeById(b.r.to)).toLocaleLowerCase(); }
+    else if(routeSort==='service') { av=String(a.r.service||'').toLocaleLowerCase(); bv=String(b.r.service||'').toLocaleLowerCase(); }
+    else if(routeSort==='hidden') { av=a.r.hidden?0:1; bv=b.r.hidden?0:1; }
+    else { av=routeTimeMinutes(a.r.time); bv=routeTimeMinutes(b.r.time); }
+    if(av<bv)return -1; if(av>bv)return 1;
+    var fromA=pname(placeById(a.r.from)).toLocaleLowerCase(), fromB=pname(placeById(b.r.from)).toLocaleLowerCase();
+    if(fromA<fromB)return -1; if(fromA>fromB)return 1;
+    var toA=pname(placeById(a.r.to)).toLocaleLowerCase(), toB=pname(placeById(b.r.to)).toLocaleLowerCase();
+    if(toA<toB)return -1; if(toA>toB)return 1;
+    return a.i-b.i;
+  });
   var hiddenRoutes=data.routes.filter(function(r){return !!r.hidden;}).length;
   var withService = data.routes.filter(function(r){return !!String(r.service || '').trim();}).length;
   var totalStops = data.routes.reduce(function(n,r){return n + (r.stops || []).length + 2;},0);
@@ -1666,6 +1714,7 @@ function viewRoutes() {
       '<div class="bus-route-stat"><div class="iconbox">◉</div><div><strong>' + hiddenRoutes + '</strong><span>Hidden routes</span></div></div>' +
     '</div>' +
     '<div class="bus-route-toolbar"><div class="searchbox"><span class="searchmark">⌕</span><input id="f_routes" data-filter="routes" placeholder="Search from, to, service, or departure time…" value="' + esc(filters.routes) + '"></div>' +
+    '<select id="routeSort" aria-label="Sort routes"><option value="departure"' + (routeSort==='departure'?' selected':'') + '>Departure time</option><option value="from"' + (routeSort==='from'?' selected':'') + '>From place</option><option value="to"' + (routeSort==='to'?' selected':'') + '>To place</option><option value="service"' + (routeSort==='service'?' selected':'') + '>Service name</option><option value="hidden"' + (routeSort==='hidden'?' selected':'') + '>Hidden first</option></select>' +
     '<span class="badge gray">' + rows.length + ' of ' + data.routes.length + ' routes</span>' +
     '<button class="btn" data-act="tab" data-t="settings">Data settings</button></div>' +
     '<div class="tablewrap bus-route-table"><table><thead><tr><th>DEPARTURE</th><th>ROUTE / STOPS</th><th>SERVICE</th><th>STOP COUNT</th><th style="text-align:right">ACTIONS</th></tr></thead><tbody>' +
@@ -2123,7 +2172,7 @@ function viewBusRequests() {
       ? '<span class="badge amber">Route already deleted</span>'
       : (r.status==='pending'?'<button class="btn primary" data-act="sb-approve" data-i="'+x.index+'">Open review</button><button class="btn danger" data-act="sb-reject" data-i="'+x.index+'">Reject</button>':r.status==='reviewed'?'<span class="badge">Reviewed</span><button class="btn primary" data-act="sb-approve" data-i="'+x.index+'">Open review</button><button class="btn" data-act="sb-status-pending" data-i="'+x.index+'">Move to Pending</button>':r.status==='deleted'?'<span class="badge gray">Deleted</span><button class="btn" data-act="sb-status-pending" data-i="'+x.index+'">Restore</button>':'<span class="badge">'+esc(r.status==='approved'?'Approved':'Rejected')+'</span><button class="btn" data-act="sb-status-pending" data-i="'+x.index+'">Move to Pending</button>');
     var deletedNotice=routeDeleted?'<div class="alert warn"><b>This route has already been deleted.</b><br>This request is kept for history. It cannot be approved or published to recreate the deleted route.</div>':'';
-    return '<div class="card request-card" data-sub="'+x.index+'" data-request-card="'+detailKey+'" style="padding:7px 12px;margin-bottom:5px"><div class="request-row"><div class="request-title" title="'+esc(from+' → '+to)+'">'+esc(from)+' → '+esc(to)+'</div><div class="request-summary">'+esc(r.service_name||'Service not provided')+' · '+esc(r.start_time||'Time unknown')+'</div><div class="request-summary">Submitted '+esc(new Date(r.created_at).toLocaleString())+' · '+esc(r.phone||'No phone')+' · '+esc(r.status)+'</div><div class="request-actions" style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap"><button class="btn sm" data-act="community-toggle-details" data-detail="'+detailKey+'">Details ▾</button>'+routeActions+'<button class="btn danger" data-act="sb-delete" data-i="'+x.index+'">Delete</button></div></div><div class="request-details">'+deletedNotice+'<div class="row2"><div><label>Service</label><div>'+esc(r.service_name||'Not provided')+'</div></div><div><label>Departure</label><div><b>'+esc(r.start_time||'Not provided')+'</b></div></div></div><label>Stops and timings</label>'+stopDetails+'</div></div>';
+    return '<div class="card request-card" data-sub="'+x.index+'" data-request-card="'+detailKey+'" style="padding:7px 12px;margin-bottom:5px"><div class="request-row"><div class="request-title" title="'+esc(from+' → '+to)+'">'+esc(from)+' → '+esc(to)+'</div><div class="request-summary">'+esc(r.service_name||'Service not provided')+' · '+esc(r.start_time||'Time unknown')+'</div><div class="request-summary">Submitted '+esc(fmtDateTimeIST(r.created_at))+' · '+esc(r.phone||'No phone')+' · '+esc(r.status)+'</div><div class="request-actions" style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap"><button class="btn sm" data-act="community-toggle-details" data-detail="'+detailKey+'">Details ▾</button>'+routeActions+'<button class="btn danger" data-act="sb-delete" data-i="'+x.index+'">Delete</button></div></div><div class="request-details">'+deletedNotice+'<div class="row2"><div><label>Service</label><div>'+esc(r.service_name||'Not provided')+'</div></div><div><label>Departure</label><div><b>'+esc(r.start_time||'Not provided')+'</b></div></div></div><label>Stops and timings</label>'+stopDetails+'</div></div>';
   }).join('')+adminPagerHtml('review',reviewPage,reviewTotal);
 }
 function viewCommunity(mode) {
@@ -2194,7 +2243,7 @@ function viewCommunity(mode) {
     var isDataDeletion=x._kind==='feedback'&&String(x.category||'').toLowerCase()==='delete my data';
      var cardTitle=x._kind==='corrections'?(correctionRouteName||('Route '+String(x.route_id||'correction')))+' · '+String(x.request_type||'correction'):isDataDeletion?'Data deletion request':(x._label+' · '+(x.request_type||x.category||'Request'));
     var summary=x._kind==='corrections'?(x.request_type==='route_edit'?'Full route edit':x.request_type==='missing_stop'?'Missing stop: '+String(x.missing_place_name||'name pending'):x.request_type==='correct_time'?'Timing correction: '+String(x.corrected_time||'time pending'):String(x.notes||'')):(x._kind==='busSubmissions'?[x.service_name||x.operator_name,Array.isArray(x.bus_types)?x.bus_types.join(', '):'',x.location].filter(Boolean).join(' · '):String(x.category||'')+' '+String(x.message||'')).trim();
-    var cardMeta=(x.created_at?new Date(x.created_at).toLocaleString()+' · ':'')+'ID '+x.id;
+    var cardMeta=(x.created_at?fmtDateTimeIST(x.created_at)+' · ':'')+'ID '+x.id;
     var detailKey=String(x._kind)+'-'+String(x.id);
     html += '<div class="card request-card" data-request-card="'+esc(detailKey)+'" style="padding:7px 12px;margin-bottom:5px"><div class="request-row"><div class="request-title" title="'+esc(cardTitle)+'">'+esc(cardTitle)+'</div><div class="request-summary" title="'+esc(summary||'')+'">'+esc(summary||'No summary')+'</div><div class="request-summary">'+esc(cardMeta)+'</div><div class="request-actions" style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap"><button class="btn sm" data-act="community-toggle-details" data-detail="'+esc(detailKey)+'">Details ▾</button>'+actions+'</div></div><div class="request-details">'+details+'</div></div>';
   });
@@ -2693,6 +2742,7 @@ document.addEventListener('change', function (e) {
   if (e.target.id === 'analyticsPeriod') { var custom = e.target.value === 'custom'; document.getElementById('analyticsFrom').style.display = custom ? 'block' : 'none'; document.getElementById('analyticsTo').style.display = custom ? 'block' : 'none'; if (!custom) loadAnalytics(); }
   if (e.target.id === 'analyticsFrom' || e.target.id === 'analyticsTo') { if (document.getElementById('analyticsPeriod') && document.getElementById('analyticsPeriod').value === 'custom' && document.getElementById('analyticsFrom').value && document.getElementById('analyticsTo').value) loadAnalytics(); }
   if (e.target.id === 'f_pkind') { filters.placeKind = e.target.value; render(); }
+  if (e.target.id === 'routeSort') { routeSort = e.target.value || 'departure'; render(); }
 });
 // Automatic place translation. Translated fields stay editable; typing in one marks it manual.
 var placeTranslateTimer=null,placeTranslateSequence=0;
