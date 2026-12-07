@@ -1962,18 +1962,15 @@ async function sbFetch(path, opts) {
 }
 async function sbFetchPage(path) {
   var base = cfg.sbUrl.replace(/\/+$/, '');
-  var res = await adminFetch(base + path, {headers:{'Prefer':'count=exact'}}, 12000);
+  var res = await adminFetch(base + path, {}, 12000);
   if (!res.ok) {
     var message = '';
     try { var errorBody = await res.json(); message = errorBody.message || errorBody.error_description || ''; } catch (_) {}
     throw new Error('Supabase ' + res.status + (message ? ': ' + message : ''));
   }
-  var contentRange = res.headers.get('content-range') || '';
-  var rangeParts = contentRange.split('/');
-  var total = rangeParts.length > 1 && /^[0-9]+$/.test(rangeParts[1]) ? parseInt(rangeParts[1], 10) : 0;
   var raw = await res.text();
   var rows = raw && raw.trim() ? JSON.parse(raw) : [];
-  return {rows:Array.isArray(rows)?rows:[], total:total};
+  return {rows:Array.isArray(rows)?rows:[], total:0};
 }
 async function sbFetchRetryOnce(path, opts) {
   opts = opts || {};
@@ -2014,7 +2011,7 @@ async function loadSubs() {
   var offset = reviewPage * 50;
   var page = await sbFetchPage('/rest/v1/route_submissions?select=*&status=eq.' + encodeURIComponent(reviewStatus) + '&order=created_at.desc&limit=50&offset=' + offset);
   subs = page.rows;
-  reviewTotal = page.total;
+  reviewTotal = Number(reviewCounts[reviewStatus]) || 0;
 }
 function subCardValues(i) {
   var card = document.querySelector('[data-sub="' + i + '"]'), times = [];
@@ -2097,6 +2094,10 @@ async function loadCommunity() {
       var counts = await sbFetch('/rest/v1/rpc/admin_review_counts', {method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
       reviewCounts = counts.route_submissions || reviewCounts;
       communityCounts = {corrections:counts.corrections || {},feedback:counts.feedback || {},busSubmissions:counts.bus_submissions || {}};
+      reviewTotal = Number(reviewCounts[reviewStatus]) || 0;
+      communityPageTotals.corrections = Number(communityCounts.corrections[communityStatus]) || 0;
+      communityPageTotals.feedback = Number(communityCounts.feedback[communityStatus]) || 0;
+      communityPageTotals.busSubmissions = Number(communityCounts.busSubmissions[communityStatus]) || 0;
     } catch (e) { failed.push('review counts (' + e.message + ')'); }
   })());
   await Promise.all(jobs);
@@ -2843,7 +2844,9 @@ document.addEventListener('click', async function (e) {
     else if (act === 'history-filter-apply') { historyState.filters = { filter_operation: ($('#historyFilterOperation')||{}).value||'', filter_entity_type: ($('#historyFilterType')||{}).value||'', filter_source: ($('#historyFilterSource')||{}).value||'', filter_search: ($('#historyFilterSearch')||{}).value||'', filter_from: ($('#historyFilterFrom')||{}).value||'', filter_to: ($('#historyFilterTo')||{}).value||'' }; await loadHistory(true); }
     else if (act === 'history-filter-clear') { historyState.filters = { filter_operation:'', filter_entity_type:'', filter_source:'', filter_search:'', filter_from:'', filter_to:'' }; await loadHistory(true); }
     else if (act === 'tab') {
-      tab = b.getAttribute('data-t'); editing = null; routeReviewEditor = null; communityReviewEditor = null; publishOpen = false; render();
+      var nextTab = b.getAttribute('data-t');
+      if (nextTab !== tab) { reviewPage = 0; communityPage = 0; }
+      tab = nextTab; editing = null; routeReviewEditor = null; communityReviewEditor = null; publishOpen = false; render();
       // Re-read MDM delta records when opening the places/routes workspace so newly added bus stands appear without a full browser reload.
       if (['places','routes','bus','dashboard'].indexOf(tab) >= 0 && cfg.sbUrl && cfg.sbKey && data) {
         await mergeMdmPublishedChanges();
@@ -3133,12 +3136,12 @@ document.addEventListener('click', async function (e) {
       var pendingSub=subs&&subs[i];if(!pendingSub){toast('Request not found. Refresh the list.');return;}
       if(isRouteDeletedSubmission(pendingSub)){toast('This route has already been deleted. The request is retained for history and cannot be reopened for approval.');return;}
       await sbFetch('/rest/v1/route_submissions?id=eq.'+encodeURIComponent(pendingSub.id),{method:'PATCH',headers:{Prefer:'return=minimal'},body:JSON.stringify({status:'pending',reviewed_at:null})});
-      pendingSub.status='pending';pendingSub.reviewed_at=null;reviewStatus='pending';toast('Request moved to Pending.');render();return;
+      pendingSub.status='pending';pendingSub.reviewed_at=null;reviewStatus='pending';reviewPage=0;await Promise.all([loadSubs(),loadCommunity()]);toast('Request moved to Pending.');render();return;
     }
     else if (act === 'sb-reject') {
       if (!confirm('Reject this submission?')) return;
       await sbFetch('/rest/v1/route_submissions?id=eq.' + subs[i].id, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ status: 'rejected' }) });
-      subs[i].status = 'rejected'; toast('Moved to Rejected list'); render();
+      subs[i].status = 'rejected'; reviewPage=0; await Promise.all([loadSubs(),loadCommunity()]); toast('Moved to Rejected list'); render();
     }
     else if (act === 'sb-delete') {
       var deleteSub = subs && subs[i];
@@ -3147,6 +3150,7 @@ document.addEventListener('click', async function (e) {
       if (!confirm(deleteMessage)) return;
       await sbFetch('/rest/v1/route_submissions?id=eq.' + encodeURIComponent(deleteSub.id), { method:'DELETE', headers:{ Prefer:'return=minimal' } });
       subs.splice(i, 1);
+      await Promise.all([loadSubs(),loadCommunity()]);
       toast('Route request deleted. Live route data was not changed.'); render();
     }
     else if (act === 'sb-approve') {
@@ -3541,11 +3545,14 @@ function reviewQueueSignature() {
       return [table, x.id, x.status, x.updated_at || '', x.reviewed_at || '', x.approved_at || ''].join('|');
     });
   }
-  return JSON.stringify([]
-    .concat(rows(subs, 'route_submissions'))
-    .concat(rows(community.corrections, 'correction_submissions'))
-    .concat(rows(community.feedback, 'feedback_submissions'))
-    .concat(rows(community.busSubmissions, 'bus_operator_submissions')));
+  return JSON.stringify({
+    rows: [].concat(rows(subs, 'route_submissions'))
+      .concat(rows(community.corrections, 'correction_submissions'))
+      .concat(rows(community.feedback, 'feedback_submissions'))
+      .concat(rows(community.busSubmissions, 'bus_operator_submissions')),
+    routeCounts:reviewCounts,
+    communityCounts:communityCounts
+  });
 }
 async function pollReviewQueues() {
   if (reviewQueueAutoSyncBusy || !canPollReviewQueues()) return;
