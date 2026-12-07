@@ -1421,23 +1421,11 @@ async function markRouteSubmissionsDeleted(routeId) {
   }
 }
 function pendingApprovedCount() {
-  var corrections = (community.corrections || []).filter(function (x) {
-    var rd = x && x.reviewed_data && typeof x.reviewed_data === 'object' ? x.reviewed_data : {};
-    return x.status === 'approved' && rd._bustime_publish_pending === true && !rd._bustime_published_version;
-  }).length;
-  var routeMetadataPending = (Array.isArray(subs)?subs:[]).filter(function(x){
-    var rd=x&&x.reviewed_data&&typeof x.reviewed_data==='object'?x.reviewed_data:{};
-    return x&&x.status==='approved'&&x.submission_type!=='edit_existing_route'&&rd._bustime_publish_pending===true;
-  }).length;
-  // Approved new-route submissions whose route is not yet in the published (server) route list.
-  var publishedRoutes = (sharedBaseData && sharedBaseData.routes) || (data && data.routes) || [];
-  var newRoutes = (Array.isArray(subs) ? subs : []).filter(function (x) {
-    if (!x || x.status !== 'approved' || x.submission_type === 'edit_existing_route') return false;
-    var reviewed = x.reviewed_data && typeof x.reviewed_data === 'object' ? x.reviewed_data : {};
-    if (reviewed._bustime_route_deleted === true || isRouteDeletedSubmission(x)) return false;
-    return !x.route_id || !publishedRoutes.some(function (r) { return String(r.id) === String(x.route_id); });
-  }).length;
-  return corrections + newRoutes + routeMetadataPending;
+  // Queue pages are intentionally filtered and paginated. Use the server's exact
+  // approved-but-unpublished counts so off-page approvals still enable Publish.
+  var corrections = Number(communityCounts.corrections && communityCounts.corrections.publish_pending) || 0;
+  var routeMetadataPending = Number(reviewCounts.publish_pending) || 0;
+  return corrections + routeMetadataPending;
 }
 function refreshChrome() {
   var waitingApproved = pendingApprovedCount();
@@ -3612,6 +3600,10 @@ render();
     if (loads[0].status === 'rejected') dataLoadError = loads[0].reason && loads[0].reason.message || 'Could not load route data.';
     if (loads[1].status === 'rejected') subsError = loads[1].reason && loads[1].reason.message || 'Could not load route submissions.';
     if (loads.some(function(x){return x.status==='rejected';})) toast('Some data failed to load. Check your connection and use Refresh in that section.');
+    if (data && sbToken) {
+      try { await mergeApprovedRouteSubmissions(); }
+      catch (recoveryError) { toast('Approved route recovery warning: ' + recoveryError.message); }
+    }
     render();
     startMdmAutoSync();
     startReviewQueueAutoSync();
