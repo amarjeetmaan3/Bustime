@@ -153,16 +153,12 @@
   .route-subline { color:var(--muted); font-size:13px; margin-top:4px; }
   .route-count { display:inline-flex; align-items:center; justify-content:center; min-width:28px; height:26px; padding:0 8px; border-radius:999px; background:var(--brand-l); color:var(--brand); font-weight:600; font-size:13px; }
 
-  /* Analytics placeholders */
-  .analytics-empty { min-height:190px; border:1.5px dashed var(--ctl); border-radius:10px; padding:20px; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; }
+  .analytics-empty { min-height:120px; padding:12px 0; color:var(--muted); }
   .analytics-bars { height:78px; width:100%; max-width:320px; display:flex; align-items:flex-end; justify-content:center; gap:12px; margin-bottom:18px; opacity:.6; }
   .analytics-bars i { display:block; width:22px; height:22%; background:#C7D7FE; border-radius:4px 4px 0 0; }
   .analytics-bars i:nth-child(2) { height:45%; } .analytics-bars i:nth-child(3) { height:32%; }
   .analytics-bars i:nth-child(4) { height:68%; } .analytics-bars i:nth-child(5) { height:52%; }
   .analytics-bars i:nth-child(6) { height:82%; } .analytics-bars i:nth-child(7) { height:60%; }
-  .analytics-bars.horizontal { height:auto; flex-direction:column; align-items:stretch; gap:10px; opacity:.65; }
-  .analytics-bars.horizontal i { height:12px; width:35%; border-radius:6px; }
-  .analytics-bars.horizontal i:nth-child(2) { width:58%; } .analytics-bars.horizontal i:nth-child(3) { width:24%; }
   #analyticsPeriod { min-width:170px; }
 
   /* ---------- Request / review lists ---------- */
@@ -668,8 +664,6 @@ function communityEditorValues(){
  }
  return out;
 }
-function showCommunityEditor(kind,record){communityReviewEditor={kind:kind,record:JSON.parse(JSON.stringify(record))};editing=null;routeReviewEditor=null;publishOpen=false;render();}
-
 var publishOpen = false;
 var filters = { places:'', placeKind:'', routes:'' };
 
@@ -719,6 +713,7 @@ function initRouteAutoTranslation(){
   if(el.dataset.routeTranslateBound==='true')return;el.dataset.routeTranslateBound='true';
   el.addEventListener('input',function(){
    var lang=el.dataset.lang,key=el.dataset.routeName;
+   if(!autoTranslationEnabled())return;
    // Hindi / Punjabi edits are manual: they never change English, the other language, or the Place ID.
    if(lang!=='en'){el.dataset.autofilled='false';return;}
    var idEl=document.querySelector('[data-route-id="'+key+'"]');if(idEl)idEl.value='';
@@ -1568,13 +1563,9 @@ function viewAnalytics() {
     '<option value="today">Today</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option><option value="custom">Custom range</option></select>' +
     '<input type="date" id="analyticsFrom" aria-label="Start date" style="max-width:180px;display:none">' +
     '<input type="date" id="analyticsTo" aria-label="End date" style="max-width:180px;display:none"></div>' +
-    '<div class="stats" id="analyticsCards">' +
-    analyticsStat('—','App installations','Unique installation IDs recorded since tracking was added') + analyticsStat('—','App sessions','Waiting for analytics data') +
-    analyticsStat('—','Bus searches','Waiting for analytics data') + analyticsStat('—','Contact actions','Waiting for analytics data') + analyticsStat('—','Ad earnings','AdMob reporting not connected') + '</div>' +
-    '<div class="row2"><div class="card"><h2>Activity over time</h2><p class="muted">Daily app events</p><div class="analytics-empty"><div class="analytics-bars">' +
-    '<i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><b>Tracking not configured</b><p class="muted">Bars will show real daily totals after the app sends analytics events.</p></div></div>' +
-    '<div class="card"><h2>Usage by section</h2><p class="muted">Bus activity</p><div class="analytics-empty"><div class="analytics-bars horizontal">' +
-    '<i></i><i></i><i></i></div><b>Waiting for real data</b><p class="muted">No activity figures are fabricated or shown as zero.</p></div></div></div>' +
+    '<div class="stats" id="analyticsCards"><p class="muted">Loading recorded app activity…</p></div>' +
+    '<div class="row2"><div class="card"><h2>Activity over time</h2><p class="muted">Daily app events</p><div id="analyticsDaily" class="analytics-empty"><b>Loading recorded events…</b></div></div>' +
+    '<div class="card"><h2>Usage by section</h2><p class="muted">Recorded bus activity</p><div id="analyticsSections" class="analytics-empty"><b>Loading section activity…</b></div></div></div>' +
     '<div class="card"><h2>Planned reports</h2><div class="row2"><div><b>Bus</b><p class="muted">From–To searches, stand searches, popular routes, no-result searches and route detail views.</p></div>' +
     '<div><b>Community</b><p class="muted">Add Route, route corrections, feedback, and Add Bus submissions by review status.</p></div>' +
     '<div><b>Coverage &amp; quality</b><p class="muted">Areas with low service coverage and frequently corrected information.</p></div>' +
@@ -1638,9 +1629,10 @@ async function loadAnalytics() {
     }
     toast('Analytics updated: '+Number(summary.events_total||0)+' events');
   } catch (err) {
-    if (daily) daily.innerHTML='<b>Could not load analytics</b><p class="muted">'+esc(err.message)+'</p>';
-    if (sections) sections.innerHTML='<b>Analytics summary unavailable</b>';
-    toast('Analytics error: '+err.message);
+    console.warn('Analytics summary load failed:',err);
+    if (daily) daily.innerHTML='<b>Could not load activity</b><p class="muted">Check the connection and retry.</p>';
+    if (sections) sections.innerHTML='<b>Section activity is unavailable</b>';
+    toast('Analytics could not be loaded. Check the connection and retry.');
   }
 }
 function analyticsStat(value, label, note) {
@@ -1869,7 +1861,7 @@ async function loadAdConfig(){
   if(rows&&rows[0]&&rows[0].config){
     var saved=rows[0].config;
     adConfig.my=Object.assign({},adConfig.my,saved.my||{});
-    var savedAdmob=saved.admob||saved.startio||{};
+    var savedAdmob=saved.admob||{};
     adConfig.admob=Object.assign({},adConfig.admob,savedAdmob);
     // Loading settings is read-only. Ad Unit IDs and enable switches are written
     // only when the owner explicitly presses "Save AdMob settings".
@@ -1922,7 +1914,8 @@ async function deleteAdPoster(){
 }
 
 function viewSettings() {
-  return '<div class="card"><h2>Route data</h2><p class="muted">Places and routes are read from and published directly to the Supabase database. No GitHub file or build is used.</p>' +
+  return '<div class="card"><h2>Automatic Translation</h2><p class="muted">When enabled, English place names can be automatically transliterated into Hindi and Punjabi. Turn it off to enter all language names manually; no translation service will be contacted.</p><label style="display:flex;align-items:center;gap:10px"><input id="auto_translation_enabled" type="checkbox" style="width:auto;min-height:0" '+(cfg.autoTranslationEnabled!==false?'checked':'')+'> Enable automatic translation</label><div class="dlg-foot" style="justify-content:flex-start"><button class="btn primary" data-act="translation-setting-save">Save translation setting</button></div></div>' +
+    '<div class="card"><h2>Route data</h2><p class="muted">Places and routes are read from and published directly to the Supabase database. No GitHub file or build is used.</p>' +
     '<div class="dlg-foot" style="justify-content:flex-start"><button class="btn primary" data-act="save-cfg">Reload data</button></div>' +
     (data ? '<div class="alert ok">Loaded: revision ' + baseVersion + ' · snapshot v' + snapshotVersion + ', ' + data.places.length + ' places, ' + data.routes.length +
             ' routes.</div>' : '') + '</div>' +
@@ -1969,7 +1962,7 @@ function viewContentSettings() {
     contentLanguageFields('content_popup','Popup message',s.popup,4)+
     '<label class="content-label" for="content_popup_seconds">Auto-dismiss duration · 5–60 seconds</label><input id="content_popup_seconds" type="number" min="5" max="60" value="'+Math.max(5,Math.min(60,parseInt(s.popup_seconds,10)||5))+'" style="max-width:180px">'+
     '</section>'+
-    '<section class="card content-panel"><div class="content-panel-head"><div><h2>App Update Notifications</h2><p class="muted">Current saved status: <strong>'+(s.update_notifications_enabled===true?'ON':'OFF')+'</strong>. Change this from Settings → App Updater using the red/green switch and Save button. This does not turn off route/data sync or cancel a download already in progress.</p></div></div></section>'+
+    
     '<section class="card content-panel"><div class="content-panel-head"><div><h2>Scrolling Warning Ticker</h2><p class="muted">Message shown in the Bus section. The app pairs the selected language with Hindi where applicable.</p></div></div>'+
     '<div class="content-toggle"><label for="content_ticker_enabled">Enable warning ticker</label><input id="content_ticker_enabled" type="checkbox" '+(s.ticker_enabled?'checked':'')+'></div>'+
     contentLanguageFields('content_ticker','Ticker message',s.ticker,3)+
@@ -2009,19 +2002,6 @@ async function sbFetchPage(path) {
   var rows = raw && raw.trim() ? JSON.parse(raw) : [];
   return {rows:Array.isArray(rows)?rows:[], total:0};
 }
-async function sbFetchRetryOnce(path, opts) {
-  opts = opts || {};
-  var base = cfg.sbUrl.replace(/\/+$/, '');
-  var headers = Object.assign({apikey:cfg.sbKey,'Content-Type':'application/json'}, opts.headers || {});
-  if (sbToken) headers.Authorization = 'Bearer ' + sbToken;
-  var res = await fetchWithTimeout(base + path, Object.assign({}, opts, {headers:headers}), 12000);
-  if (!res.ok) { var t=''; try { var j=await res.json(); t=j.message||j.error_description||''; } catch (_) {} throw new Error('Supabase '+res.status+(t?': '+t:'')); }
-  if (res.status===204) return null;
-  var raw=await res.text(); if(!raw||!raw.trim()) return null;
-  var ct=res.headers.get('content-type')||'';
-  if(ct.indexOf('json')>=0) { try{return JSON.parse(raw);}catch(_){throw new Error('Supabase returned invalid JSON ('+res.status+').');} }
-  return raw;
-}
 async function sbLogin(email, password) {
   var base = cfg.sbUrl.replace(/\/+$/, '');
   var endpoint = '/auth/v1/token?grant_type=password';
@@ -2033,13 +2013,10 @@ async function sbLogin(email, password) {
   try { j = raw ? JSON.parse(raw) : {}; } catch (_) { j = {}; }
   if (!res.ok) {
     var message = j.msg || j.message || j.error_description || j.error || '';
-    throw new Error('Supabase login failed: endpoint=' + endpoint + '; HTTP ' + res.status +
-      '; elapsed_ms=' + (res.__bustimeDiagnostic ? res.__bustimeDiagnostic.elapsed_ms : 'unknown') +
-      (message ? '; server_error=' + message : '') +
-      (j.code ? '; error_code=' + j.code : '') +
-      (!message && raw ? '; response=' + raw.slice(0,240) : ''));
+    console.warn('Supabase admin login diagnostic', {endpoint:endpoint,status:res.status,elapsed_ms:res.__bustimeDiagnostic ? res.__bustimeDiagnostic.elapsed_ms : null,server_error:message||null,error_code:j.code||null,response:!message?raw.slice(0,240):null});
+    throw new Error(res.status===400||res.status===401?'Email or password was not accepted.':'Could not sign in to the admin service. Check the connection and try again.');
   }
-  if (!j.access_token) throw new Error('Supabase login returned HTTP ' + res.status + ' but no access_token; endpoint=' + endpoint + '; response_content_type=' + (res.headers.get('content-type') || 'unknown'));
+  if (!j.access_token) { console.warn('Supabase login response missing access token', {status:res.status,endpoint:endpoint,content_type:res.headers.get('content-type')||'unknown'}); throw new Error('The admin service returned an unexpected sign-in response. Please retry.'); }
   saveAdminSession(j);
   try { await verifySingleAdmin(); }
   catch (err) { throw new Error('Login token received, but admin verification failed: ' + (err.message || String(err))); }
@@ -2149,10 +2126,9 @@ function adminPagerHtml(kind, page, total) {
     '<button class="btn" data-act="' + kind + '-page" data-direction="1" ' + (page + 1 >= pages ? 'disabled' : '') + '>Next</button></div>';
 }
 function viewSupabaseSignIn() {
-  return '<div class="bus-page-head"><div><h2>Supabase sign-in</h2><p class="muted">Sign in with the admin account to load and review submitted information.</p></div></div>' +
-    '<div class="card" style="max-width:680px"><label>Project URL</label><input id="sb_url" value="' + esc(cfg.sbUrl) + '" placeholder="https://xxxx.supabase.co">' +
-    '<label>Anon (public) key</label><input id="sb_key" value="' + esc(cfg.sbKey) + '">' +
-    '<div class="row2"><div><label>Email</label><input id="sb_email" value="' + esc(cfg.sbEmail) + '"></div><div><label>Password</label><input id="sb_pass" type="password"></div></div>' +
+  return '<div class="bus-page-head"><div><h2>Admin sign-in</h2><p class="muted">Sign in with the authorized Admin account.</p></div></div>' +
+    '<div class="card" style="max-width:440px"><label>Email</label><input id="sb_email" type="email" autocomplete="username" value="' + esc(cfg.sbEmail) + '" placeholder="Admin email">' +
+    '<label>Password</label><input id="sb_pass" type="password" autocomplete="current-password" placeholder="Password">' +
     '<div class="dlg-foot" style="justify-content:flex-start"><button class="btn primary" data-act="sb-login">Sign in</button></div></div>';
 }
 function viewBusRequests() {
@@ -2757,7 +2733,9 @@ async function transliterateWord(word,target){
  if(!best)throw new Error('No transliteration returned');
  return String(best);
 }
+function autoTranslationEnabled(){return cfg.autoTranslationEnabled!==false;}
 async function translatePlaceText(text,target){
+ if(!autoTranslationEnabled())return '';
  var source=String(text||'').trim();
  if((target==='hi'||target==='pa')&&/[A-Za-z]/.test(source)&&!/[\u0900-\u097F\u0A00-\u0A7F]/.test(source)){
   try{
@@ -2783,6 +2761,7 @@ function detectPlaceLanguage(value){
 var rvTranslateTimers={};
 function scheduleReviewTranslate(key,lang){clearTimeout(rvTranslateTimers[key]);rvTranslateTimers[key]=setTimeout(function(){translateReviewGroup(key,lang);},350);}
 async function translateReviewGroup(key,sourceLang){
+ if(!autoTranslationEnabled())return;
  var fields=Array.prototype.slice.call(document.querySelectorAll('[data-rv-name="'+key+'"]'));
  var sourceField=fields.find(function(el){return el.dataset.lang===sourceLang;});
  var source=sourceField&&sourceField.value.trim();if(!source)return;
@@ -2807,6 +2786,7 @@ async function translateReviewGroup(key,sourceLang){
  }catch(err){console.warn('Automatic review translation failed',err);}
 }
 function autoTranslateReviewGroups(){
+ if(!autoTranslationEnabled())return;
  var keys={};document.querySelectorAll('[data-rv-name]').forEach(function(el){var key=el.getAttribute('data-rv-name');(keys[key]||(keys[key]=[])).push(el);});
  Object.keys(keys).forEach(function(key){
   var fields=keys[key];
@@ -2832,7 +2812,7 @@ document.addEventListener('input',function(e){
   scheduleReviewTranslate(key,'en');
   return;
  }
- if(target.id!=='fp_en')return;
+ if(target.id!=='fp_en'||!autoTranslationEnabled())return;
  if(placeTranslateTimer)clearTimeout(placeTranslateTimer);
  var sequence=++placeTranslateSequence;
  placeTranslateTimer=setTimeout(async function(){
@@ -3108,11 +3088,12 @@ document.addEventListener('click', async function (e) {
         await checkSupabaseEndpoint('Project REST', '/rest/v1/');
         await checkSupabaseEndpoint('Auth health', '/auth/v1/health');
       }
-      alert('Bustime Supabase Connection Test\n\n' + testResults.join('\n'));
+      console.info('Bustime Supabase connection diagnostics:',testResults);
+      alert(testResults.every(function(x){return x.indexOf('HTTP 2')>=0;})?'Supabase connection test passed.':'Supabase connection test found a problem. Check the browser console for technical details.');
       b.disabled = false; b.textContent = 'Connection Test';
     }
     else if (act === 'sb-login') {
-      cfg.sbUrl = val('sb_url'); cfg.sbKey = val('sb_key'); cfg.sbEmail = val('sb_email'); saveCfg();
+      cfg.sbEmail = val('sb_email'); saveCfg();
       b.disabled = true; b.textContent = 'Signing in...';
       await sbLogin(cfg.sbEmail, document.getElementById('sb_pass').value);
       authRestoring = false;
@@ -3439,6 +3420,12 @@ document.addEventListener('click', async function (e) {
       await sbFetch('/rest/v1/app_content_settings?on_conflict=id',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({id:1,settings:contentSettings})});
       await loadContentSettings();
       toast(contentSettings.update_notifications_enabled === updaterEnabled ? (updaterEnabled ? 'App updater saved: ON.' : 'App updater saved: OFF.') : 'Could not verify updater setting; reload and check it.');
+      render();
+    }
+    else if (act === 'translation-setting-save') {
+      cfg.autoTranslationEnabled = !!document.getElementById('auto_translation_enabled').checked;
+      saveCfg();
+      toast(cfg.autoTranslationEnabled ? 'Automatic translation enabled.' : 'Automatic translation disabled. Manual language entry remains available.');
       render();
     }
     else if (act === 'content-save') {
