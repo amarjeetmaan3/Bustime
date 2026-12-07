@@ -367,6 +367,7 @@
       <h1 id="pageTitle">Dashboard</h1>
       <span class="pill" id="verPill"></span>
       <span class="pill dirty" id="dirty" style="display:none">Unpublished changes</span>
+      <button class="btn" data-act="discard-all" id="discardBtn" style="display:none">Discard local edits</button>
       <button class="btn" data-act="recycle-bin" id="recycleBinBtn" style="display:none">Recycle Bin</button>
       <button class="btn" data-act="sb-logout" id="adminSignOut" style="display:none">Sign out</button>
       <button class="btn primary" data-act="open-publish" id="pubBtn">Publish</button>
@@ -690,7 +691,8 @@ function toast(msg) {
   clearTimeout(toast._t); toast._t = setTimeout(function () { t.style.display = 'none'; }, 3500);
 }
 function pname(p) { var n=(p&&p.name)||{};return n.en||n.hi||n.pa||(p&&p.id)||''; }
-function placeById(id) { return data.places.find(function(p){return p.id===id;}); }
+function sameRecordId(a,b) { return a != null && b != null && String(a).trim() === String(b).trim(); }
+function placeById(id) { return data.places.find(function(p){return sameRecordId(p.id,id);}); }
 function routeNameValue(prefix,lang){var el=document.querySelector('[data-route-name="'+prefix+'"][data-lang="'+lang+'"]');return el?String(el.value||'').trim():'';}
 function ensureRoutePlace(prefix){
  var idEl=document.querySelector('[data-route-id="'+prefix+'"]'),preferredId=idEl&&idEl.value||'',names={en:routeNameValue(prefix,'en'),hi:routeNameValue(prefix,'hi'),pa:routeNameValue(prefix,'pa')};
@@ -1116,13 +1118,25 @@ function approvedResolvePlace(preferredId,names,fallbackName) {
   data.places.push({id:id,kind:'place',name:clean.en||clean.hi||clean.pa?clean:{en:primary},aliases:[]});
   return id;
 }
-function approvedRouteSignature(route) {
+function routeDuplicateSignature(route) {
   return JSON.stringify({
-    from:String(route.from||''),to:String(route.to||''),time:String(route.time||''),service:String(route.service||''),
-    arrive:String(route.arrive||''),longRoute:!!route.longRoute,startDate:String(route.startDate||''),
-    stops:(Array.isArray(route.stops)?route.stops:[]).map(function(st){return [String(st.place||''),String(st.time||''),Number(st.day_offset||0)];})
+    from:String(route.from||'').trim().toLocaleLowerCase(),
+    to:String(route.to||'').trim().toLocaleLowerCase(),
+    time:String(route.time||'').trim(),
+    arrive:String(route.arrive||'').trim(),
+    arriveDay:Number(route.arrive_day_offset||0),
+    stops:(Array.isArray(route.stops)?route.stops:[]).map(function(st){
+      return [String(st.place||'').trim().toLocaleLowerCase(),String(st.time||'').trim(),Number(st.day_offset||0)];
+    })
   });
 }
+function findDuplicateRoute(route, excludeId) {
+  var signature=routeDuplicateSignature(route);
+  return (data.routes||[]).find(function(existing){
+    return !sameRecordId(existing.id,excludeId) && routeDuplicateSignature(existing)===signature;
+  })||null;
+}
+function approvedRouteSignature(route) { return routeDuplicateSignature(route); }
 function cloneApprovedRoute(route) { return JSON.parse(JSON.stringify(route)); }
 function persistApprovedPayload(route) {
   var ids=[route.from,route.to].concat((route.stops||[]).map(function(st){return st.place;}));
@@ -1216,24 +1230,24 @@ async function mergeApprovedRouteSubmissions() {
       data.routes.push(route);
       changed=true;
     }
-    var payload={version:1,route:cloneApprovedRoute(route),places:persistApprovedPayload(route)};
+    var payload={version:1,route:cloneApprovedRoute(route),places:persistApprovedPayload(route),_bustime_publish_pending:false};
     updates.push({id:sub.id,route_id:String(route.id),reviewed_data:payload,approved_at:sub.approved_at||new Date().toISOString()});
   });
   if(changed)setDirty(true);
   return updates;
 }
 async function correctionAlreadyApplied(x){
-  var r=(data.routes||[]).find(function(z){return String(z.id)===String(x.route_id);});
+  var r=(data.routes||[]).find(function(z){return sameRecordId(z.id,x.route_id);});
   if(!r)return false;
   if(x.request_type==='correct_time'){
-    if(x.stop_id===r.from)return String(r.time||'')===String(x.corrected_time||'');
-    if(x.stop_id===r.to)return String(r.arrive||'')===String(x.corrected_time||'');
-    var timeStop=(r.stops||[]).find(function(z){return String(z.place)===String(x.stop_id);});
+    if(sameRecordId(x.stop_id,r.from))return String(r.time||'')===String(x.corrected_time||'');
+    if(sameRecordId(x.stop_id,r.to))return String(r.arrive||'')===String(x.corrected_time||'');
+    var timeStop=(r.stops||[]).find(function(z){return sameRecordId(z.place,x.stop_id);});
     return !!timeStop&&String(timeStop.time||'')===String(x.corrected_time||'');
   }
   if(x.request_type==='missing_stop'){
     var sequence=[r.from].concat((r.stops||[]).map(function(z){return z.place;}),[r.to]);
-    var bi=sequence.indexOf(x.before_stop_id),ai=sequence.indexOf(x.after_stop_id);
+    var bi=sequence.findIndex(function(id){return sameRecordId(id,x.before_stop_id);}),ai=sequence.findIndex(function(id){return sameRecordId(id,x.after_stop_id);});
     if(bi>=0&&ai===bi+2){
       var middle=sequence[bi+1],p=placeById(middle),raw=String(x.missing_place_name||'').trim(),names=x.missing_place_names||{};
       return middle===x.missing_place_id || !!(p&&((raw&&Object.keys(p.name||{}).some(function(k){return String(p.name[k]||'').trim().toLowerCase()===raw.toLowerCase();}))||Object.keys(names).some(function(k){return names[k]&&String(p.name&&p.name[k]||'').trim().toLowerCase()===String(names[k]).trim().toLowerCase();})));
@@ -1285,6 +1299,7 @@ async function mergeApprovedCommunitySubmissions(nextVersion){
   return updates;
 }
 var publishSyncWarnings=0;
+var publishSyncFailures=[];
 async function publish() {
   if (!sbToken || !cfg.sbUrl || !cfg.sbKey) { toast('Sign in to the owner admin and configure Supabase first.'); return false; }
   var approvedUpdates=await mergeApprovedRouteSubmissions();
@@ -1298,6 +1313,7 @@ async function publish() {
   // Supabase is the only publishing path: write only the changed records. The app picks
   // them up on its next sync. No GitHub commit, token or Actions workflow is involved.
   publishSyncWarnings=0;
+  publishSyncFailures=[];
   await publishSharedDataDiff(sharedBefore, sharedAfter);
   sharedBaseData = sharedAfter;
   setDirty(false);
@@ -1311,7 +1327,9 @@ async function publish() {
         method:'PATCH',headers:{Prefer:'return=minimal'},
         body:JSON.stringify({route_id:upd.route_id,reviewed_data:upd.reviewed_data,approved_at:upd.approved_at})
       });
-    }catch(syncError){publishSyncWarnings++;}
+      var cachedRouteSubmission=(subs||[]).find(function(x){return sameRecordId(x.id,upd.id);});
+      if(cachedRouteSubmission){cachedRouteSubmission.route_id=upd.route_id;cachedRouteSubmission.reviewed_data=upd.reviewed_data;cachedRouteSubmission.approved_at=upd.approved_at;}
+    }catch(syncError){publishSyncWarnings++;publishSyncFailures.push({type:'route request',id:upd.id,error:String(syncError&&syncError.message||syncError)});}
   }
   for(var ci=0;ci<communityUpdates.length;ci++){
     var cu=communityUpdates[ci];
@@ -1322,7 +1340,7 @@ async function publish() {
       });
       var cachedCorrection=(community.corrections||[]).find(function(z){return z.id===cu.id;});
       if(cachedCorrection)cachedCorrection.reviewed_data=cu.reviewed_data;
-    }catch(communitySyncError){publishSyncWarnings++;}
+    }catch(communitySyncError){publishSyncWarnings++;publishSyncFailures.push({type:'correction request',id:cu.id,error:String(communitySyncError&&communitySyncError.message||communitySyncError)});}
   }
   return true;
 }
@@ -1342,12 +1360,15 @@ function validate() {
   if (noHi) warnings.push(noHi + ' place(s) have no Hindi name');
   if (noPa) warnings.push(noPa + ' place(s) have no Punjabi name');
 
-  var rids = {};
+  var rids = {}, routeSignatures = {};
   data.routes.forEach(function (r) {
     var tag = 'Route ' + r.id;
     if (!r.id) errors.push('A route has no id');
     else if (rids[r.id]) errors.push('Duplicate route id: ' + r.id);
     rids[r.id] = true;
+    var routeSig=routeDuplicateSignature(r);
+    if(routeSignatures[routeSig]) errors.push(tag + ': duplicate route with the same ordered stops and timings as Route ' + routeSignatures[routeSig] + '. Different departure times are allowed.');
+    else routeSignatures[routeSig]=String(r.id);
     if (!pids[r.from]) errors.push(tag + ': "From" place does not exist');
     if (!pids[r.to]) errors.push(tag + ': "To" place does not exist');
     var routePlaces = [r.from].concat((r.stops || []).map(function (s) { return s.place; })).concat([r.to]).filter(Boolean); if (new Set(routePlaces).size < 2) errors.push(tag + ': route must include at least two different places');
@@ -1397,6 +1418,10 @@ function pendingApprovedCount() {
     var rd = x && x.reviewed_data && typeof x.reviewed_data === 'object' ? x.reviewed_data : {};
     return x.status === 'approved' && rd._bustime_publish_pending === true && !rd._bustime_published_version;
   }).length;
+  var routeMetadataPending = (Array.isArray(subs)?subs:[]).filter(function(x){
+    var rd=x&&x.reviewed_data&&typeof x.reviewed_data==='object'?x.reviewed_data:{};
+    return x&&x.status==='approved'&&x.submission_type!=='edit_existing_route'&&rd._bustime_publish_pending===true;
+  }).length;
   // Approved new-route submissions whose route is not yet in the published (server) route list.
   var publishedRoutes = (sharedBaseData && sharedBaseData.routes) || (data && data.routes) || [];
   var newRoutes = (Array.isArray(subs) ? subs : []).filter(function (x) {
@@ -1405,11 +1430,13 @@ function pendingApprovedCount() {
     if (reviewed._bustime_route_deleted === true || isRouteDeletedSubmission(x)) return false;
     return !x.route_id || !publishedRoutes.some(function (r) { return String(r.id) === String(x.route_id); });
   }).length;
-  return corrections + newRoutes;
+  return corrections + newRoutes + routeMetadataPending;
 }
 function refreshChrome() {
   var waitingApproved = pendingApprovedCount();
   $('#dirty').style.display = (dirty || waitingApproved) ? 'inline-block' : 'none';
+  var discardButton=$('#discardBtn');
+  if(discardButton)discardButton.style.display=dirty?'inline-block':'none';
   $('#verPill').textContent = data ? 'Revision ' + baseVersion + ' · Snapshot v' + snapshotVersion : 'Not loaded';
   $('#pubBtn').disabled = !data || !(dirty || waitingApproved);
   $('#pageTitle').textContent = TITLES[tab] || '';
@@ -1631,6 +1658,7 @@ function viewRoutes() {
     var t = (from + ' ' + to + ' ' + (x.r.service || '') + ' ' + x.r.time + ' ' + x.r.from + ' ' + x.r.to).toLowerCase();
     return !q || t.indexOf(q) >= 0;
   });
+  var hiddenRoutes=data.routes.filter(function(r){return !!r.hidden;}).length;
   var withService = data.routes.filter(function(r){return !!String(r.service || '').trim();}).length;
   var totalStops = data.routes.reduce(function(n,r){return n + (r.stops || []).length + 2;},0);
   return '<div class="bus-page-head"><div><h2>Bus Routes</h2><p class="muted">Manage scheduled public transport routes, departure times and intermediate stops from one place. Changes remain local until you publish.</p></div>' +
@@ -1639,6 +1667,7 @@ function viewRoutes() {
       '<div class="bus-route-stat"><div class="iconbox">↗</div><div><strong>' + data.routes.length + '</strong><span>Total scheduled routes</span></div></div>' +
       '<div class="bus-route-stat"><div class="iconbox">◷</div><div><strong>' + totalStops + '</strong><span>Stop points across routes</span></div></div>' +
       '<div class="bus-route-stat"><div class="iconbox">▤</div><div><strong>' + withService + '</strong><span>Routes with service name</span></div></div>' +
+      '<div class="bus-route-stat"><div class="iconbox">◉</div><div><strong>' + hiddenRoutes + '</strong><span>Hidden routes</span></div></div>' +
     '</div>' +
     '<div class="bus-route-toolbar"><div class="searchbox"><span class="searchmark">⌕</span><input id="f_routes" data-filter="routes" placeholder="Search from, to, service, or departure time…" value="' + esc(filters.routes) + '"></div>' +
     '<span class="badge gray">' + rows.length + ' of ' + data.routes.length + ' routes</span>' +
@@ -1649,7 +1678,7 @@ function viewRoutes() {
       var stopCount=(r.stops || []).length + 2;
       return '<tr><td><span class="route-time">' + esc(fmtTime(r.time)) + '</span>' +
         (r.arrive ? '<div class="route-subline">Arrival ' + esc(fmtTime(r.arrive)) + '</div>' : '') + '</td>' +
-        '<td><div class="route-line"><span class="endpoint">' + esc(from) + '</span><span class="arrow">→</span><span class="endpoint">' + esc(to) + '</span></div>' +
+        '<td><div class="route-line"><span class="endpoint">' + esc(from) + '</span><span class="arrow">→</span><span class="endpoint">' + esc(to) + '</span>' + (r.hidden ? '<span class="badge amber">Hidden</span>' : '<span class="badge green">Visible</span>') + '</div>' +
         '</td>' +
         '<td>' + (r.service ? '<b>' + esc(r.service) + '</b>' : '<span class="muted">No service name</span>') +
         (r.contact ? '<div class="route-subline">Contact: ' + esc(r.contact) + '</div>' : '') + '</td>' +
@@ -2177,13 +2206,13 @@ function communityTable(kind, record) {
   throw new Error('Unsupported community request type: '+kind);
 }
 function applyApprovedCorrection(x) {
-  var r = data.routes.find(function(z){ return z.id === x.route_id; });
+  var r = data.routes.find(function(z){ return sameRecordId(z.id,x.route_id); });
   if (!r) throw new Error('Route '+x.route_id+' was not found in the route data; request not approved.');
   if (x.request_type === 'correct_time') {
-    if (x.stop_id === r.from) r.time = x.corrected_time;
-    else if (x.stop_id === r.to) r.arrive = x.corrected_time;
+    if (sameRecordId(x.stop_id,r.from)) r.time = x.corrected_time;
+    else if (sameRecordId(x.stop_id,r.to)) r.arrive = x.corrected_time;
     else {
-      var st = (r.stops || []).find(function(z){return z.place===x.stop_id;});
+      var st = (r.stops || []).find(function(z){return sameRecordId(z.place,x.stop_id);});
       if (!st) throw new Error('Selected stop was not found in this route; request not approved.');
       st.time = x.corrected_time;
     }
@@ -2214,8 +2243,8 @@ function applyApprovedCorrection(x) {
     setDirty(true);
   } else if (x.request_type === 'missing_stop') {
     var before=x.before_stop_id,after=x.after_stop_id,stops=r.stops||(r.stops=[]);
-    var beforeIndex=before===r.from?-1:stops.findIndex(function(z){return z.place===before;});
-    var afterIndex=after===r.to?stops.length:stops.findIndex(function(z){return z.place===after;});
+    var beforeIndex=sameRecordId(before,r.from)?-1:stops.findIndex(function(z){return sameRecordId(z.place,before);});
+    var afterIndex=sameRecordId(after,r.to)?stops.length:stops.findIndex(function(z){return sameRecordId(z.place,after);});
     if(beforeIndex < -1||afterIndex<0||afterIndex!==beforeIndex+1)throw new Error('The two chosen stops are no longer adjacent; request not approved.');
     var placeId=x.missing_place_id||'';
     if(placeId&&!placeById(placeId))throw new Error('The selected existing place no longer exists; request not approved.');
@@ -2782,6 +2811,20 @@ document.addEventListener('click', async function (e) {
       if (['review','busRequests','addBus','corrections','feedbackReview'].indexOf(tab) >= 0 && sbToken) { try { await Promise.all([loadSubs(), loadCommunity()]); } catch (e) { subsError = e.message; } render(); }
     }
     else if (act === 'close') { editing = null; routeReviewEditor = null; communityReviewEditor = null; publishOpen = false; render(); }
+    else if (act === 'discard-all') {
+      if(!dirty){toast('There are no local edits to discard.');return;}
+      if(!confirm('Discard all unpublished local edits and reload the latest server data? Approved requests remain in Review Center and will be recovered again.'))return;
+      b.disabled=true;b.textContent='Reloading...';
+      editing=null;routeReviewEditor=null;communityReviewEditor=null;publishOpen=false;
+      try{
+        await loadData();
+        var reloadResults=await Promise.allSettled([loadSubs(),loadCommunity()]);
+        if(data&&sbToken)await mergeApprovedRouteSubmissions();
+        if(reloadResults.some(function(x){return x.status==='rejected';}))toast('Latest route data reloaded. Some Review Center lists need a refresh.');
+        else toast('Local edits discarded. Latest server data loaded; approved route requests were preserved.');
+      }catch(discardError){toast('Discard failed: '+(discardError.message||discardError));}
+      render();
+    }
     else if (act === 'open-publish') { publishOpen = true; render(); }
     else if (act === 'save-cfg') {
       b.disabled = true; b.textContent = 'Loading...';
@@ -2939,12 +2982,22 @@ document.addEventListener('click', async function (e) {
       });
       var arrivalDayOffset=dayOffset;
       if(TIME_RE.test(arrive)&&arrive<previousTime)arrivalDayOffset++;
-      var r=editing.index<0?{id:nextNum('r',data.routes)}:data.routes[editing.index];
+      var placesBeforeSave=JSON.stringify(data.places),dirtyBeforeSave=dirty;
+      var r=editing.index<0?{id:nextNum('r',data.routes)}:JSON.parse(JSON.stringify(data.routes[editing.index]));
       r.from=from;r.to=to;if(TIME_RE.test(time))r.time=time;else delete r.time;delete r.longRoute;delete r.startDate;
       if(TIME_RE.test(arrive)&&arrivalDayOffset>0)r.arrive_day_offset=arrivalDayOffset;else delete r.arrive_day_offset;
       ['arrive','service','contact','info'].forEach(function(k){var v=k==='arrive'?(TIME_RE.test(arrive)?arrive:''):val('fr_'+k);if(v)r[k]=v;else delete r[k];});
       if(stops.length)r.stops=stops;else delete r.stops;
-      if(editing.index<0)data.routes.push(r);
+      var duplicateExisting=findDuplicateRoute(r,r.id);
+      if(duplicateExisting){
+        data.places=JSON.parse(placesBeforeSave);
+        setDirty(dirtyBeforeSave);
+        var duplicateFrom=pname(placeById(duplicateExisting.from))||duplicateExisting.from;
+        var duplicateTo=pname(placeById(duplicateExisting.to))||duplicateExisting.to;
+        toast('Duplicate route blocked: '+duplicateFrom+' → '+duplicateTo+' already exists with the same stops and timings. Use a different time or edit the existing route.');
+        return;
+      }
+      if(editing.index<0)data.routes.push(r);else data.routes[editing.index]=r;
       editing=null;setDirty(true);toast('Route saved');render();
     }
 
@@ -3153,11 +3206,13 @@ document.addEventListener('click', async function (e) {
       if (arrive) nr.arrive = arrive;
       if (v.service) nr.service = v.service;
       if (mid.length) nr.stops = mid;
+      var duplicateApprovedRoute=findDuplicateRoute(nr,nr.id);
+      if(duplicateApprovedRoute){toast('Approval blocked: an identical route with the same stops and timings already exists.');return;}
       data.routes.push(nr); setDirty(true);
       var approvedAt=new Date().toISOString();
       var approvedPlaceIds=[nr.from,nr.to].concat((nr.stops||[]).map(function(st){return st.place;}));
       var approvedPlaces=data.places.filter(function(p){return approvedPlaceIds.indexOf(p.id)>=0;}).map(function(p){return JSON.parse(JSON.stringify(p));});
-      var approvedPayload={version:1,route:JSON.parse(JSON.stringify(nr)),places:approvedPlaces};
+      var approvedPayload={version:1,route:JSON.parse(JSON.stringify(nr)),places:approvedPlaces,_bustime_publish_pending:true};
       await sbFetch('/rest/v1/route_submissions?id=eq.' + encodeURIComponent(sub.id), {
         method:'PATCH',headers:{Prefer:'return=minimal'},
         body:JSON.stringify({status:'approved',route_id:nr.id,reviewed_data:approvedPayload,approved_at:approvedAt})
