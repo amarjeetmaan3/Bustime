@@ -1369,12 +1369,13 @@ function reportHtml(v) {
 // Approved route corrections that are saved on the server but not yet published.
 // They survive a page refresh, so Publish must stay available for them.
 function isRouteDeletedSubmission(sub) {
-  if (!sub || !sub.route_id || !Array.isArray(data && data.routes)) return false;
-  var routeStillLive = data.routes.some(function (route) {
-    return String(route.id) === String(sub.route_id);
-  });
+  if (!sub || !sub.route_id) return false;
   var rd = sub.reviewed_data && typeof sub.reviewed_data === 'object' ? sub.reviewed_data : {};
-  return !routeStillLive && (rd._bustime_route_deleted === true || !!sub.route_id);
+  var routeStillLive = Array.isArray(data && data.routes)
+    ? data.routes.some(function (route) { return String(route.id) === String(sub.route_id); })
+    : null;
+  if (routeStillLive === true) return false;
+  return rd._bustime_route_deleted === true || routeStillLive === false;
 }
 async function markRouteSubmissionsDeleted(routeId) {
   if (!routeId || !sbToken) return;
