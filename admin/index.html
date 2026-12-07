@@ -1961,7 +1961,7 @@ async function sbFetch(path, opts) {
   return raw;
 }
 async function sbFetchPage(path) {
-  var base = cfg.sbUrl.replace(/\\/+$/, '');
+  var base = cfg.sbUrl.replace(/\/+$/, '');
   var res = await adminFetch(base + path, {headers:{'Prefer':'count=exact'}}, 12000);
   if (!res.ok) {
     var message = '';
@@ -1969,11 +1969,11 @@ async function sbFetchPage(path) {
     throw new Error('Supabase ' + res.status + (message ? ': ' + message : ''));
   }
   var contentRange = res.headers.get('content-range') || '';
-  var totalMatch = contentRange.match(/\\/(\\d+|\\*)$/);
-  var total = totalMatch && totalMatch[1] !== '*' ? Number(totalMatch[1]) : null;
+  var rangeParts = contentRange.split('/');
+  var total = rangeParts.length > 1 && /^[0-9]+$/.test(rangeParts[1]) ? parseInt(rangeParts[1], 10) : 0;
   var raw = await res.text();
   var rows = raw && raw.trim() ? JSON.parse(raw) : [];
-  return {rows:Array.isArray(rows)?rows:[], total:Number.isFinite(total)?total:0};
+  return {rows:Array.isArray(rows)?rows:[], total:total};
 }
 async function sbFetchRetryOnce(path, opts) {
   opts = opts || {};
@@ -3097,7 +3097,7 @@ document.addEventListener('click', async function (e) {
         }
       }
       tab = 'dashboard'; render();
-      startReviewQueueAutoSync();
+      refreshAdminPollingLifecycle();
     }
     else if (act === 'sb-logout') {
       try {
