@@ -10,7 +10,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
-import com.bustime.app.R
+import com.ajbustime.app.R
 import com.bustime.app.data.repository.AppRepository
 import com.bustime.app.ui.common.GlowingStopNodeView
 import com.bustime.app.ui.common.TransitDurationFormatter
