@@ -11,7 +11,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.animation.OvershootInterpolator
 import androidx.core.content.ContextCompat
-import com.bustime.app.R
+import com.ajbustime.app.R
 
 /**
  * Boarding-pass ticket perforation divider:
