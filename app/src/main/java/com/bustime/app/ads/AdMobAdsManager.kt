@@ -13,7 +13,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.bustime.app.R
+import com.ajbustime.app.R
 import com.bustime.app.utils.Constants
 import com.google.android.gms.ads.AdListener
 import com.google.android.gms.ads.AdLoader
