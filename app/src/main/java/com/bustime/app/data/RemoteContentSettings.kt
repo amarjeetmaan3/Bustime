@@ -12,7 +12,9 @@ data class RemoteContentSettings(
     val popup: Map<String, String> = emptyMap(),
     val popupSeconds: Int = 5,
     val tickerEnabled: Boolean = true,
-    val ticker: Map<String, String> = emptyMap()
+    val ticker: Map<String, String> = emptyMap(),
+    // Admin switch: when true, phones that already have route data stop downloading route/place updates.
+    val routeSyncPaused: Boolean = false
 ) {
     fun textFor(map: Map<String, String>, language: String): String =
         map[language]?.takeIf { it.isNotBlank() }
@@ -49,7 +51,8 @@ data class RemoteContentSettings(
                     popup = map("popup"),
                     popupSeconds = root.optInt("popup_seconds", 5).coerceIn(5, 60),
                     tickerEnabled = root.optBoolean("ticker_enabled", true),
-                    ticker = map("ticker")
+                    ticker = map("ticker"),
+                    routeSyncPaused = root.optBoolean("route_sync_paused", false)
                 ).also { cached = it }
             } catch (_: Exception) { get() } finally { connection?.disconnect() }
         }

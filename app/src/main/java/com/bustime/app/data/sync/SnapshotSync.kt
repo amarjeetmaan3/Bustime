@@ -26,6 +26,8 @@ class SnapshotSync(private val context: Context, private val dao: TransportDao) 
 
     @Volatile var lastSyncFailed: Boolean = false
         private set
+    @Volatile var lastSyncPaused: Boolean = false
+        private set
 
     private data class FailedChange(
         val revision: Long,
@@ -67,7 +69,14 @@ class SnapshotSync(private val context: Context, private val dao: TransportDao) 
 
     suspend fun sync(): Boolean {
         lastSyncFailed = false
+        lastSyncPaused = false
+        // A phone with no data must still get its first copy, so the pause is checked after this.
         ensureLocalData()
+        // Admin "pause route updates" switch: keep the data already on the phone and download nothing new.
+        if (withContext(Dispatchers.IO) { com.bustime.app.data.RemoteContentSettings.refresh().routeSyncPaused }) {
+            lastSyncPaused = true
+            return false
+        }
         return withContext(Dispatchers.IO) {
             syncMutex.withLock {
                 try {

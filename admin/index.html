@@ -413,7 +413,7 @@ var mdmRevisionCursor = 0, mdmAutoSyncTimer = null, mdmAutoSyncBusy = false, mdm
 var recycleBinItems = [];
 var tab = 'dashboard';
 var routeSort = 'departure';
-var contentSettings = {terms_enabled:true,terms:{en:'',hi:'',pa:''},popup_enabled:true,popup:{en:'',hi:'',pa:''},popup_seconds:5,ticker_enabled:true,ticker:{en:'',hi:'',pa:''},update_notifications_enabled:false};
+var contentSettings = {terms_enabled:true,terms:{en:'',hi:'',pa:''},popup_enabled:true,popup:{en:'',hi:'',pa:''},popup_seconds:5,ticker_enabled:true,ticker:{en:'',hi:'',pa:''},update_notifications_enabled:false,route_sync_paused:false};
 var sbToken = null, sbRefreshToken = null, subs = null, subsError = '';
 var reviewQueueAutoSyncTimer = null, reviewQueueAutoSyncBusy = false;
 var authRestoring = true, dataLoadError = '';
@@ -1957,6 +1957,11 @@ function viewSettings() {
     '<div class="dlg-foot" style="justify-content:flex-start"><button class="btn primary" data-act="save-cfg">Reload data</button></div>' +
     (data ? '<div class="alert ok">Loaded: revision ' + baseVersion + ' · snapshot v' + snapshotVersion + ', ' + data.places.length + ' places, ' + data.routes.length +
             ' routes.</div>' : '') + '</div>' +
+    '<div class="card"><h2>Route Updates</h2><p class="muted">Pause route and place updates if the backend has a problem. Phones that already have data keep showing it and download nothing new; a phone with no data still gets its first copy. Feedback, corrections, ads and text settings keep working. You can still edit and Publish here; changes reach users after you switch this back ON.</p>' +
+    '<div class="updater-setting-row"><div class="updater-setting-copy"><strong>Pause route updates</strong><p id="settings_pause_status">'+(contentSettings.route_sync_paused===true?'PAUSED — phones are not downloading route updates.':'NORMAL — phones receive route updates.')+'</p></div>' +
+    '<button id="settings_pause_toggle" type="button" class="updater-switch '+(contentSettings.route_sync_paused===true?'on':'off')+'" role="switch" aria-checked="'+(contentSettings.route_sync_paused===true?'true':'false')+'" data-act="route-sync-toggle"><span class="updater-switch-track"><span class="updater-switch-knob"></span></span><strong>'+(contentSettings.route_sync_paused===true?'PAUSED':'NORMAL')+'</strong></button></div>' +
+    '<p class="muted" style="margin-top:10px">Press the switch, then press Save. PAUSED means updates are stopped.</p>' +
+    '<div class="dlg-foot" style="justify-content:flex-start"><button class="btn primary" data-act="route-sync-save">Save route update setting</button></div></div>' +
     '<div class="card"><h2>App Updater</h2><p class="muted">Control whether the Android app can show its new-version prompt. The Android app handles update detection and opening the app’s Google Play Store page. This setting is saved across admin sessions.</p>' +
     '<div class="updater-setting-row"><div class="updater-setting-copy"><strong>Automatic app update prompts</strong><p id="settings_updater_status">'+(contentSettings.update_notifications_enabled===true?'ON — users can receive new-version prompts.':'OFF — users will not receive new-version prompts.')+'</p></div>' +
     '<button id="settings_updater_toggle" type="button" class="updater-switch '+(contentSettings.update_notifications_enabled===true?'on':'off')+'" role="switch" aria-checked="'+(contentSettings.update_notifications_enabled===true?'true':'false')+'" data-act="updater-toggle"><span class="updater-switch-track"><span class="updater-switch-knob"></span></span><strong>'+(contentSettings.update_notifications_enabled===true?'ON':'OFF')+'</strong></button></div>' +
@@ -3451,6 +3456,27 @@ document.addEventListener('click', async function (e) {
       }
       if (updaterStatus) updaterStatus.textContent = updaterOn ? 'ON — users can receive new-version prompts.' : 'OFF — users will not receive new-version prompts.';
     }
+    else if (act === 'route-sync-toggle') {
+      contentSettings.route_sync_paused = contentSettings.route_sync_paused !== true;
+      var pausedOn = contentSettings.route_sync_paused === true;
+      var pauseButton = document.getElementById('settings_pause_toggle');
+      var pauseStatus = document.getElementById('settings_pause_status');
+      if (pauseButton) {
+        pauseButton.className = 'updater-switch ' + (pausedOn ? 'on' : 'off');
+        pauseButton.setAttribute('aria-checked', pausedOn ? 'true' : 'false');
+        pauseButton.innerHTML = '<span class="updater-switch-track"><span class="updater-switch-knob"></span></span><strong>' + (pausedOn ? 'PAUSED' : 'NORMAL') + '</strong>';
+      }
+      if (pauseStatus) pauseStatus.textContent = pausedOn ? 'PAUSED — phones are not downloading route updates.' : 'NORMAL — phones receive route updates.';
+    }
+    else if (act === 'route-sync-save') {
+      var pauseWanted = contentSettings.route_sync_paused === true;
+      await loadContentSettings();
+      contentSettings.route_sync_paused = pauseWanted;
+      await sbFetch('/rest/v1/app_content_settings?on_conflict=id',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({id:1,settings:contentSettings})});
+      await loadContentSettings();
+      toast(contentSettings.route_sync_paused === pauseWanted ? (pauseWanted ? 'Route updates PAUSED for all phones.' : 'Route updates are NORMAL again.') : 'Could not verify the setting; reload and check it.');
+      render();
+    }
     else if (act === 'updater-setting-save') {
       var updaterEnabled = contentSettings.update_notifications_enabled === true;
       await loadContentSettings();
@@ -3475,7 +3501,8 @@ document.addEventListener('click', async function (e) {
         popup_seconds:Math.max(5,Math.min(60,parseInt(document.getElementById('content_popup_seconds').value,10)||5)),
         ticker_enabled:document.getElementById('content_ticker_enabled').checked,
         ticker:{en:document.getElementById('content_ticker_en').value.trim(),hi:document.getElementById('content_ticker_hi').value.trim(),pa:document.getElementById('content_ticker_pa').value.trim()},
-        update_notifications_enabled:contentSettings.update_notifications_enabled===true
+        update_notifications_enabled:contentSettings.update_notifications_enabled===true,
+        route_sync_paused:contentSettings.route_sync_paused===true
       };
       await sbFetch('/rest/v1/app_content_settings?on_conflict=id',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({id:1,settings:contentSettings})});
       toast('App popup and ticker settings saved. Terms & Conditions were saved unchanged.'); render();

@@ -252,6 +252,7 @@
     <!-- Refresh status messages -->
     <string name="refresh_complete">डेटा सफलतापूर्वक अपडेट हो गया</string>
     <string name="refresh_latest">डेटा पहले से नवीनतम है</string>
+    <string name="refresh_paused">रूट अपडेट अभी रुके हुए हैं। सेव किया हुआ डेटा दिख रहा है।</string>
     <string name="refresh_failed">रीफ़्रेश नहीं हो सका। इंटरनेट जाँचकर फिर कोशिश करें।</string>
     <string name="find_your_bus">अपनी बस खोजें</string>
     <string name="select_bus_stop">बस स्टॉप चुनें</string>

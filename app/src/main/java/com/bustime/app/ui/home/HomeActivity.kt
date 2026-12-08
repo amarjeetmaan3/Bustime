@@ -179,6 +179,7 @@ class HomeActivity : AppCompatActivity() {
                 refreshCurrentTab()
                 loadWarningTicker()
                 val message = when {
+                    repository.wasLastSyncPaused() -> R.string.refresh_paused
                     repository.didLastSyncFail() -> R.string.refresh_failed
                     changed -> R.string.refresh_complete
                     else -> R.string.refresh_latest
