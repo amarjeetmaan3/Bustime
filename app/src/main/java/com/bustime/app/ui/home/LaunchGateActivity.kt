@@ -23,7 +23,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.lifecycleScope
-import com.bustime.app.R
+import com.ajbustime.app.R
 import com.bustime.app.data.RemoteContentSettings
 import com.bustime.app.ui.common.applyBouncyPress
 import com.bustime.app.utils.Constants
