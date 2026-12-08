@@ -18,7 +18,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
-import com.bustime.app.R
+import com.ajbustime.app.R
 import com.bustime.app.ui.common.applyBouncyPress
 import com.bustime.app.utils.LanguageHelper
 import com.google.android.material.button.MaterialButton
