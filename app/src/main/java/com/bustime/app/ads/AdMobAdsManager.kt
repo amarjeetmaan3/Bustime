@@ -152,6 +152,8 @@ object AdMobAdsManager {
                 if (connection.responseCode !in 200..299) return AdConfig()
                 val rows = org.json.JSONArray(connection.inputStream.bufferedReader().use { it.readText() })
                 val root = rows.optJSONObject(0)?.optJSONObject("config") ?: return AdConfig()
+                // Admin master switch: when OFF every AdMob format stays disabled (AdConfig() has all formats off).
+                if (!root.optBoolean("all_ads_enabled", true)) return AdConfig()
                 val cfg = root.optJSONObject("admob") ?: root.optJSONObject("startio") ?: JSONObject()
                 AdConfig(
                     bannerEnabled = cfg.optBoolean("banner_enabled", false),

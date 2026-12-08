@@ -1817,6 +1817,7 @@ function routeFormHtml() {
 
 var adSubtab = 'my';
 var adConfig = {
+  all_ads_enabled:true,
   my:{enabled:false,category:'general',poster_url:'',start_date:'',end_date:'',close_delay:3,
     route_id:'',target_kind:'route',target_id:'',call_enabled:false,phone:'',link_enabled:false,url:'',link_label:'Learn more',check_route_enabled:false,cta_label:'Check Route'},
   admob:{banner_unit_id:'',native_unit_id:'',interstitial_unit_id:'',app_open_unit_id:'',banner_enabled:false,main_banner_enabled:false,book_bus_banner_enabled:false,
@@ -1853,7 +1854,11 @@ function adChecked(v){return v?' checked':'';}
 function viewAdvertisement(){
   var my=adSubtab==='my';
   var c=my?adConfig.my:adConfig.admob;
-  var html='<div class="ad-workspace"><div class="ad-tabs"><button class="btn '+(my?'primary':'')+'" data-act="ad-subtab" data-sub="my">My Advertisement</button><button class="btn '+(!my?'primary':'')+'" data-act="ad-subtab" data-sub="admob">AdMob Ads</button></div>';
+  var adsOn=adConfig.all_ads_enabled!==false;
+  var html='<div class="ad-workspace"><div class="card ad-panel" style="margin-bottom:12px"><div class="updater-setting-row"><div class="updater-setting-copy"><strong>All ads (master switch)</strong><p>'+(adsOn?'ON — ads run as set in the tabs below.':'OFF — every ad is stopped: AdMob and My Advertisement. Phones show no ads at all.')+'</p></div>'+
+    '<button type="button" class="updater-switch '+(adsOn?'on':'off')+'" role="switch" aria-checked="'+(adsOn?'true':'false')+'" data-act="ads-master-toggle"><span class="updater-switch-track"><span class="updater-switch-knob"></span></span><strong>'+(adsOn?'ON':'OFF')+'</strong></button></div>'+
+    '<p class="muted" style="margin-top:8px">Pressing this switch saves immediately. Your individual ad settings below are kept and come back when you turn it ON.</p></div>'+
+    '<div class="ad-tabs"><button class="btn '+(my?'primary':'')+'" data-act="ad-subtab" data-sub="my">My Advertisement</button><button class="btn '+(!my?'primary':'')+'" data-act="ad-subtab" data-sub="admob">AdMob Ads</button></div>';
   if(my){
     html+='<section class="card ad-panel"><div class="ad-heading"><div><h2>Campaign setup</h2><p class="muted">A framed, dismissible poster shown at app launch — not a fullscreen ad.</p></div><label class="ad-check"><input id="ad_my_enabled" type="checkbox"'+adChecked(c.enabled)+'> Campaign enabled</label></div>'+
     '<div class="ad-grid"><div class="ad-field"><label>Campaign category</label><select id="ad_category" onchange="refreshAdTargets()"><option value="general" '+(c.category==='general'?'selected':'')+'>General promotion</option><option value="bus_route" '+((c.category==='bus_route'||(c.category==='bus_operator'&&c.target_kind==='route'))?'selected':'')+'>Bus Route</option><option value="bus_operator" '+((c.category==='bus_operator'&&c.target_kind!=='route')?'selected':'')+'>Bus Operator / Book Bus</option></select></div><div class="ad-field"><label>Close button delay</label><select id="ad_close_delay"><option value="2" '+(Number(c.close_delay)===2?'selected':'')+'>2 seconds</option><option value="3" '+(Number(c.close_delay||3)===3?'selected':'')+'>3 seconds (recommended)</option><option value="4" '+(Number(c.close_delay)===4?'selected':'')+'>4 seconds</option></select></div></div>'+
@@ -1898,6 +1903,7 @@ async function loadAdConfig(){
   var rows=await sbFetch('/rest/v1/ad_settings?select=config&id=eq.1',{method:'GET'});
   if(rows&&rows[0]&&rows[0].config){
     var saved=rows[0].config;
+    adConfig.all_ads_enabled=saved.all_ads_enabled!==false;
     adConfig.my=Object.assign({},adConfig.my,saved.my||{});
     var savedAdmob=saved.admob||{};
     adConfig.admob=Object.assign({},adConfig.admob,savedAdmob);
@@ -3508,6 +3514,14 @@ document.addEventListener('click', async function (e) {
       toast('App popup and ticker settings saved. Terms & Conditions were saved unchanged.'); render();
     }
 
+    else if (act === 'ads-master-toggle') {
+      var adsWanted = adConfig.all_ads_enabled === false;
+      if (!adsWanted && !confirm('Turn OFF all ads (AdMob and My Advertisement) for every phone?')) return;
+      adConfig.all_ads_enabled = adsWanted;
+      try { await saveAdConfig(); toast(adsWanted ? 'All ads are ON (as set in the tabs).' : 'All ads are OFF.'); }
+      catch (err) { adConfig.all_ads_enabled = !adsWanted; toast('Could not save: ' + (err.message || err)); }
+      render();
+    }
     else if (act === 'ad-subtab') { adSubtab=b.getAttribute('data-sub')==='admob'?'admob':'my'; render(); }
     else if (act === 'ad-save-my') {
       adConfig.my.enabled=!!document.getElementById('ad_my_enabled').checked;

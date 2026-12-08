@@ -50,7 +50,9 @@ object CustomPopupManager {
                 try {
                     val raw = conn.inputStream.bufferedReader().use { it.readText() }
                     val rows = org.json.JSONArray(raw)
-                    if (rows.length() == 0) null else rows.getJSONObject(0).optJSONObject("config")?.optJSONObject("my")
+                    val root = if (rows.length() == 0) null else rows.getJSONObject(0).optJSONObject("config")
+                    // Admin master switch: when OFF the owner popup is not shown either.
+                    if (root == null || !root.optBoolean("all_ads_enabled", true)) null else root.optJSONObject("my")
                 } finally { conn.disconnect() }
             } catch (_: Exception) { null }
             if (config == null || !config.optBoolean("enabled", false)) return@Thread
