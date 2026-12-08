@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
-import com.bustime.app.R
+import com.ajbustime.app.R
 
 object ContactActions {
 
