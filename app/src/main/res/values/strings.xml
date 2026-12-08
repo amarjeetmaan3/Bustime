@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Bustime</string>
+    <string name="app_name">Bus Time</string>
 
     <!-- Tabs / Language -->
     <string name="language">Language</string>
