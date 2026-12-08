@@ -20,7 +20,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.bustime.app"
+        applicationId = "com.ajbustime.app"
         minSdk = 24
         targetSdk = 36
         versionCode = appVersionCode
