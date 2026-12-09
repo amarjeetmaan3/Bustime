@@ -16,7 +16,7 @@ val hasReleaseKey = releaseStorePath != null && releaseStorePassword != null &&
         releaseKeyAlias != null && releaseKeyPassword != null
 
 android {
-    namespace = "com.ajbustime.app"
+    namespace = "com.bustime.app"
     compileSdk = 36
 
     defaultConfig {

@@ -5,7 +5,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
-import com.ajbustime.app.R
+import com.bustime.app.R
 import com.bustime.app.ads.AdMobAdsManager
 import com.bustime.app.ui.common.applyBouncyPress
 import com.bustime.app.utils.ContactActions

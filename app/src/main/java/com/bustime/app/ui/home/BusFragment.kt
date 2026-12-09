@@ -20,7 +20,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
-import com.ajbustime.app.R
+import com.bustime.app.R
 import com.bustime.app.data.repository.AppRepository
 import com.bustime.app.models.Place
 import com.bustime.app.ui.common.applyBouncyPress

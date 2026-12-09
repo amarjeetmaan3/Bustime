@@ -16,7 +16,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import android.util.TypedValue
-import com.ajbustime.app.R
+import com.bustime.app.R
 import com.bustime.app.ui.details.RouteDetailActivity
 import com.bustime.app.ui.bookbus.BookBusActivity
 import kotlinx.coroutines.Dispatchers

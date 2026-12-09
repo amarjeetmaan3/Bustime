@@ -20,7 +20,7 @@ import androidx.appcompat.widget.Toolbar
 import androidx.core.os.LocaleListCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
-import com.ajbustime.app.R
+import com.bustime.app.R
 import com.bustime.app.data.repository.AppRepository
 import com.bustime.app.utils.LanguageHelper
 import com.bustime.app.utils.AnalyticsHelper

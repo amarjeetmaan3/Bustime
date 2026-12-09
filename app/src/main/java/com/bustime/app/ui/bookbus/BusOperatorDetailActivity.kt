@@ -19,7 +19,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import androidx.lifecycle.lifecycleScope
-import com.ajbustime.app.R
+import com.bustime.app.R
 import com.bustime.app.data.RemoteContentSettings
 import com.bustime.app.utils.ContactActions
 import com.bustime.app.utils.LanguageHelper

@@ -12,7 +12,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
-import com.ajbustime.app.R
+import com.bustime.app.R
 import com.bustime.app.data.repository.AppRepository
 import com.bustime.app.models.Route
 import com.bustime.app.ui.common.StopListEditor
