@@ -83,6 +83,14 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+
+    // Play Store: deliver Hindi and Punjabi with every install. Without this, Play sends only the
+    // phone's own language, so choosing Hindi/Punjabi inside the app leaves parts of the UI in English.
+    bundle {
+        language {
+            enableSplit = false
+        }
+    }
 }
 
 dependencies {
