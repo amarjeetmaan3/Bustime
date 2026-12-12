@@ -618,7 +618,10 @@ class CommunityRequestActivity : AppCompatActivity() {
             val results = withContext(Dispatchers.IO) { bodies.map { CommunitySupabase.insert(table, it) } }
             root.isEnabled = true
             if (results.all { it }) { toast(success); finish() }
-            else toast(getString(R.string.community_send_failed) + CommunitySupabase.lastError)
+            else {
+                android.util.Log.w("Community", "Submit failed: " + CommunitySupabase.lastError)
+                toast(getString(R.string.community_send_failed))
+            }
         }
     }
 

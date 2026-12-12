@@ -264,10 +264,15 @@ object TransitDurationFormatter {
         if (diff <= 0 || diff > 20 * 60) return null
         val hours = diff / 60
         val mins = diff % 60
+        val (h, m) = when (com.bustime.app.utils.LanguageHelper.current()) {
+            "hi" -> "घं" to "मि"
+            "pa" -> "ਘੰ" to "ਮਿ"
+            else -> "h" to "m"
+        }
         return when {
-            hours > 0 && mins > 0 -> "${hours}h ${mins}m"
-            hours > 0 -> "${hours}h"
-            else -> "${mins}m"
+            hours > 0 && mins > 0 -> "$hours$h $mins$m"
+            hours > 0 -> "$hours$h"
+            else -> "$mins$m"
         }
     }
 

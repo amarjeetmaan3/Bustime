@@ -216,8 +216,8 @@ class AddRouteActivity : AppCompatActivity() {
             if (ok) { Toast.makeText(this@AddRouteActivity, R.string.ar_sent, Toast.LENGTH_LONG).show(); finish() }
             else {
                 btnSubmit.isEnabled = true
-                val detail = SupabaseClient.lastError.ifBlank { getString(R.string.ar_failed) }
-                Toast.makeText(this@AddRouteActivity, "${getString(R.string.ar_failed)}\n$detail", Toast.LENGTH_LONG).show()
+                android.util.Log.w("AddRoute", "Submit failed: " + SupabaseClient.lastError)
+                Toast.makeText(this@AddRouteActivity, R.string.ar_failed, Toast.LENGTH_LONG).show()
             }
         }
     }
