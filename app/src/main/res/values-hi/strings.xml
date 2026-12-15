@@ -288,4 +288,7 @@
     <string name="ad_check_route">रूट देखें</string>
     <string name="menu_settings">सेटिंग्स</string>
     <string name="form_privacy_notice">आपकी जानकारी का उपयोग केवल आपके अनुरोध की समीक्षा और जवाब देने के लिए होता है।</string>
+    <string name="time_na">समय उपलब्ध नहीं</string>
+    <string name="nearby_stop_time">पास का पड़ाव: %1$s पर %2$s</string>
+    <string name="nearby_time_may_differ">आपके पड़ाव का समय अलग हो सकता है।</string>
 </resources>

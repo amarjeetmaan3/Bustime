@@ -290,4 +290,7 @@
     <string name="ad_check_route">Check Route</string>
     <string name="menu_settings">Settings</string>
     <string name="form_privacy_notice">Your details are used only to review and answer your request.</string>
+    <string name="time_na">Time n/a</string>
+    <string name="nearby_stop_time">Nearby stop: %1$s at %2$s</string>
+    <string name="nearby_time_may_differ">Time at your stop may differ.</string>
 </resources>

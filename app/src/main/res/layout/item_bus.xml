@@ -186,6 +186,18 @@
             </LinearLayout>
         </LinearLayout>
 
+        <TextView
+            android:id="@+id/tvBusNearby"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:fontFamily="@font/plus_jakarta_sans"
+            android:paddingHorizontal="16dp"
+            android:paddingBottom="10dp"
+            android:textColor="@color/textSecondary"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
         <!-- Boarding-Pass Perforation Tear Line -->
         <com.bustime.app.ui.common.TicketPerforationView
             android:layout_width="match_parent"
@@ -228,4 +240,12 @@
                 app:tint="#FFFFFF" />
         </LinearLayout>
     </LinearLayout>
+
+    <View
+        android:id="@+id/glowBorder"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="false"
+        android:focusable="false"
+        android:visibility="gone" />
 </com.google.android.material.card.MaterialCardView>
