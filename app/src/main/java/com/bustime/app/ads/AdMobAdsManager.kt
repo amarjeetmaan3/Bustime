@@ -252,7 +252,7 @@ object AdMobAdsManager {
         if (context !is Activity) return
         refresh(context) { config ->
             val enabledForPlacement = when (placement) {
-                "main" -> config.mainBannerEnabled
+                "main", "home_mid" -> config.mainBannerEnabled
                 "book_bus" -> config.bookBusBannerEnabled
                 else -> false
             }
@@ -264,7 +264,12 @@ object AdMobAdsManager {
                     val density = context.resources.displayMetrics.density
                     val widthDp = (context.resources.displayMetrics.widthPixels / density).toInt()
                     val banner = AdView(context).apply {
-                        setAdSize(AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, widthDp))
+                        if (placement == "home_mid") {
+                            // In-content slot: inline adaptive banner, at most 200dp tall, with the page's 16dp side margins.
+                            setAdSize(AdSize.getInlineAdaptiveBannerAdSize((widthDp - 32).coerceAtLeast(320), 200))
+                        } else {
+                            setAdSize(AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, widthDp))
+                        }
                         adUnitId = unit
                         adListener = object : AdListener() {
                             override fun onAdLoaded() { container.visibility = View.VISIBLE }

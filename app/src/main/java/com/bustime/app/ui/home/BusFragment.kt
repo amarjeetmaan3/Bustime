@@ -56,6 +56,9 @@ class BusFragment : Fragment(R.layout.fragment_bus) {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         repo = AppRepository.getInstance(requireContext())
+        view.findViewById<android.widget.FrameLayout>(R.id.homeMidAdSlot)?.let {
+            com.bustime.app.ads.AdMobAdsManager.attachBanner(requireActivity(), it, "home_mid")
+        }
 
         etFrom = view.findViewById(R.id.etFrom)
         etTo = view.findViewById(R.id.etTo)

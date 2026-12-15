@@ -357,6 +357,16 @@
                 </FrameLayout>
             </com.google.android.material.card.MaterialCardView>
 
+            <!-- Ad slot in the empty space under the bus-stand search card. Hidden until an ad loads.
+                 Kept well away from the bottom buttons so users do not tap ads by accident. -->
+            <FrameLayout
+                android:id="@+id/homeMidAdSlot"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:layout_marginBottom="28dp"
+                android:visibility="gone" />
+
             </LinearLayout>
         </FrameLayout>
     </androidx.core.widget.NestedScrollView>
