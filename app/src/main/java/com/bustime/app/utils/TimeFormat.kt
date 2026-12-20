@@ -15,4 +15,18 @@ object TimeFormat {
         }
         return "$h12:$m $suffix"
     }
+    /** Shortens the localized suffix only for compact route-strip display. */
+    fun shortDisplayParts(displayTime: String): Pair<String, String> {
+        if (displayTime == "--") return "--" to ""
+        val splitAt = displayTime.lastIndexOf(' ')
+        if (splitAt <= 0 || splitAt == displayTime.lastIndex) return displayTime to ""
+        val digits = displayTime.substring(0, splitAt)
+        val suffix = displayTime.substring(splitAt + 1)
+        val shortSuffix = when (LanguageHelper.current()) {
+            "hi" -> if (suffix.startsWith("पूर्वाह्न")) "पू." else "अप."
+            "pa" -> if (suffix.startsWith("ਪੂ.")) "ਪੂ." else "ਬਾ."
+            else -> suffix
+        }
+        return digits to shortSuffix
+    }
 }

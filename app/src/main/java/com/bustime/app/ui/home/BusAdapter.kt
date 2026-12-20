@@ -154,6 +154,7 @@ class BusAdapter(private val onClick: (BusItem) -> Unit) : RecyclerView.Adapter<
 
         val density = container.resources.displayMetrics.density
         fun dp(value: Int) = (value * density + 0.5f).toInt()
+        fun dpFloat(value: Float) = (value * density + 0.5f).toInt()
         val amber = 0xFFF59E0B.toInt()
         val rail = ContextCompat.getColor(container.context, R.color.divider)
         val primary = ContextCompat.getColor(container.context, R.color.colorPrimary)

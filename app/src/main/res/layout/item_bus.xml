@@ -70,22 +70,14 @@
                 android:visibility="gone" />
         </LinearLayout>
 
-        <HorizontalScrollView
-            android:id="@+id/routeStripScroll"
+        <LinearLayout
+            android:id="@+id/routeStripContainer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:fillViewport="true"
-            android:overScrollMode="never"
-            android:scrollbars="none">
-
-            <LinearLayout
-                android:id="@+id/routeStripContainer"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:paddingHorizontal="4dp"
-                android:paddingBottom="8dp" />
-        </HorizontalScrollView>
+            android:orientation="vertical"
+            android:paddingHorizontal="14dp"
+            android:paddingTop="3dp"
+            android:paddingBottom="8dp" />
 
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/busFooter"
