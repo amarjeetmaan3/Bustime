@@ -27,7 +27,9 @@ data class RouteStripStop(
     val name: String,
     val time: String,
     val isUserStop: Boolean,
-    val hasTime: Boolean
+    val hasTime: Boolean,
+    val isFrom: Boolean = false,
+    val isTo: Boolean = false
 )
 
 data class BusItem(
@@ -159,14 +161,13 @@ class BusAdapter(private val onClick: (BusItem) -> Unit) : RecyclerView.Adapter<
 
         val density = container.resources.displayMetrics.density
         fun dp(value: Int) = (value * density + 0.5f).toInt()
-        fun dp(value: Float) = (value * density + 0.5f).toInt()
         val amber = 0xFFF59E0B.toInt()
-        val rail = ContextCompat.getColor(container.context, R.color.divider)
+        val fromGreen = 0xFF1E9E5A.toInt()
+        val toRed = 0xFFD93B3B.toInt()
         val primary = ContextCompat.getColor(container.context, R.color.textPrimary)
         val secondary = ContextCompat.getColor(container.context, R.color.textSecondary)
         val muted = ContextCompat.getColor(container.context, R.color.textMuted)
-        val nameSize = if (LanguageHelper.current() == "en") 13f else 14f
-        val firstUser = stops.indexOfFirst { it.isUserStop }
+        val nameSize = if (LanguageHelper.current() == "en") 15f else 16f
 
         stops.forEachIndexed { index, stop ->
             val row = LinearLayout(container.context).apply {
@@ -174,45 +175,24 @@ class BusAdapter(private val onClick: (BusItem) -> Unit) : RecyclerView.Adapter<
                 gravity = Gravity.CENTER_VERTICAL
                 minimumHeight = dp(34)
                 setPadding(0, dp(3), 0, dp(3))
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                )
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             }
-
             val marker = LinearLayout(container.context).apply {
                 orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
+                gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(dp(20), ViewGroup.LayoutParams.MATCH_PARENT)
-            }
-            if (index > 0) {
-                marker.addView(View(container.context).apply {
-                    setBackgroundColor(rail)
-                    layoutParams = LinearLayout.LayoutParams(dp(1), 0, 1f)
-                })
-            } else {
-                marker.addView(View(container.context), LinearLayout.LayoutParams(dp(1), 0, 1f))
             }
             marker.addView(View(container.context).apply {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    if (stop.isUserStop) {
-                        setColor(android.graphics.Color.WHITE)
-                        setStroke(dp(2.5f), primary)
-                    } else {
-                        setColor(amber)
-                        setStroke(dp(1), amber)
-                    }
+                    setColor(when {
+                        stop.isFrom -> fromGreen
+                        stop.isTo -> toRed
+                        else -> amber
+                    })
                 }
-                layoutParams = LinearLayout.LayoutParams(dp(10), dp(10))
+                layoutParams = LinearLayout.LayoutParams(dp(12), dp(12))
             })
-            if (index < stops.lastIndex) {
-                marker.addView(View(container.context).apply {
-                    setBackgroundColor(rail)
-                    layoutParams = LinearLayout.LayoutParams(dp(1), 0, 1f)
-                })
-            } else {
-                marker.addView(View(container.context), LinearLayout.LayoutParams(dp(1), 0, 1f))
-            }
             row.addView(marker)
 
             val nameColumn = LinearLayout(container.context).apply {
@@ -230,30 +210,18 @@ class BusAdapter(private val onClick: (BusItem) -> Unit) : RecyclerView.Adapter<
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, nameSize)
                 typeface = Typeface.create("sans-serif", if (stop.isUserStop) Typeface.BOLD else Typeface.NORMAL)
                 includeFontPadding = true
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                )
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             })
-            if (stop.isUserStop) {
-                nameColumn.addView(TextView(container.context).apply {
-                    text = container.context.getString(
-                        if (index == firstUser) R.string.route_strip_your_from else R.string.route_strip_your_to
-                    )
-                    setTextColor(muted)
-                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                    maxLines = 1
-                })
-            }
             row.addView(nameColumn)
 
             val (digits, suffix) = TimeFormat.shortDisplayParts(stop.time)
             val formatted = SpannableStringBuilder(digits)
             if (suffix.isNotEmpty()) {
                 formatted.append(" ")
-                val start = formatted.length
+                val suffixStart = formatted.length
                 formatted.append(suffix)
-                formatted.setSpan(RelativeSizeSpan(10.5f / 16.5f), start, formatted.length, 0)
-                formatted.setSpan(StyleSpan(Typeface.NORMAL), start, formatted.length, 0)
+                formatted.setSpan(RelativeSizeSpan(10.5f / 16.5f), suffixStart, formatted.length, 0)
+                formatted.setSpan(StyleSpan(Typeface.NORMAL), suffixStart, formatted.length, 0)
             }
             row.addView(TextView(container.context).apply {
                 text = formatted
@@ -263,16 +231,31 @@ class BusAdapter(private val onClick: (BusItem) -> Unit) : RecyclerView.Adapter<
                 includeFontPadding = true
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16.5f)
                 typeface = Typeface.create("monospace", Typeface.BOLD)
-                setTextColor(
-                    when {
-                        !stop.isUserStop -> amber
-                        !stop.hasTime -> muted
-                        else -> primary
-                    }
-                )
-                layoutParams = LinearLayout.LayoutParams(dp(100), ViewGroup.LayoutParams.WRAP_CONTENT)
+                setTextColor(when {
+                    !stop.isUserStop -> amber
+                    !stop.hasTime -> muted
+                    else -> primary
+                })
+                layoutParams = LinearLayout.LayoutParams(dp(90), ViewGroup.LayoutParams.WRAP_CONTENT)
             })
             container.addView(row)
+
+            if (index < stops.lastIndex) {
+                val separator = LinearLayout(container.context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(16))
+                }
+                separator.addView(TextView(container.context).apply {
+                    text = "\u2193"
+                    gravity = Gravity.CENTER
+                    setTextColor(muted)
+                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
+                    includeFontPadding = false
+                    layoutParams = LinearLayout.LayoutParams(dp(20), ViewGroup.LayoutParams.MATCH_PARENT)
+                })
+                container.addView(separator)
+            }
         }
     }
 

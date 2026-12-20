@@ -294,6 +294,8 @@
     <string name="nearby_stop_time">Nearby stop: %1$s at %2$s</string>
     <string name="nearby_time_may_differ">Time at your stop may differ.</string>
     <string name="search_route_strip_legend">○ Your stop   ● Nearby stop with time</string>
+    <string name="search_route_legend_from_to_nearby">%1$s   %2$s   %3$s</string>
+    <string name="search_route_legend_nearby_label">Nearby stop with time</string>
     <string name="route_strip_your_from">your From</string>
     <string name="route_strip_your_to">your To</string>
 </resources>

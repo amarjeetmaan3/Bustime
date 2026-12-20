@@ -1,6 +1,8 @@
 package com.bustime.app.ui.search
 
 import android.content.Intent
+import android.text.SpannableString
+import android.text.style.ForegroundColorSpan
 import android.os.Bundle
 import android.view.View
 import android.widget.Button
@@ -112,7 +114,9 @@ class SearchActivity : AppCompatActivity() {
                             name = name(stop.placeId),
                             time = if (isUserStop && stop.time.isNullOrBlank()) "--" else TimeFormat.format(stop.time),
                             isUserStop = isUserStop,
-                            hasTime = !stop.time.isNullOrBlank()
+                            hasTime = !stop.time.isNullOrBlank(),
+                            isFrom = stop.placeId == fromId,
+                            isTo = stop.placeId == toId
                         )
                     }
                     val nearbyTime = nearbyByRoute[result.routeId]?.time
@@ -157,6 +161,23 @@ class SearchActivity : AppCompatActivity() {
 
                 val fromLabel = name(fromId)
                 val toLabel = name(toId)
+                val legend = SpannableString(
+                    getString(
+                        R.string.search_route_legend_from_to_nearby,
+                        "\u25CF From",
+                        "\u25CF To",
+                        "\u25CF " + getString(R.string.search_route_legend_nearby_label)
+                    )
+                )
+                val legendColors = intArrayOf(0xFF1E9E5A.toInt(), 0xFFD93B3B.toInt(), 0xFFF59E0B.toInt())
+                var legendDot = legend.indexOf("\u25CF")
+                legendColors.forEach { color ->
+                    if (legendDot >= 0) {
+                        legend.setSpan(ForegroundColorSpan(color), legendDot, legendDot + 1, 0)
+                        legendDot = legend.indexOf("\u25CF", legendDot + 1)
+                    }
+                }
+                tvLegend.text = legend
                 tvTitle.text = getString(R.string.available_buses)
                 tvSubtitle.text = "$fromLabel → $toLabel • ${getString(R.string.buses_found_count, results.size)}"
                 tvSubtitle.visibility = View.VISIBLE

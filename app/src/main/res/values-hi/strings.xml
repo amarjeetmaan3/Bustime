@@ -292,6 +292,8 @@
     <string name="nearby_stop_time">पास का पड़ाव: %1$s पर %2$s</string>
     <string name="nearby_time_may_differ">आपके पड़ाव का समय अलग हो सकता है।</string>
     <string name="search_route_strip_legend">○ आपका पड़ाव   ● पास का पड़ाव, जहाँ समय उपलब्ध है</string>
+    <string name="search_route_legend_from_to_nearby">%1$s   %2$s   %3$s</string>
+    <string name="search_route_legend_nearby_label">पास का स्टॉप (टाइम सहित)</string>
     <string name="route_strip_your_from">आपका From</string>
     <string name="route_strip_your_to">आपका To</string>
 </resources>
