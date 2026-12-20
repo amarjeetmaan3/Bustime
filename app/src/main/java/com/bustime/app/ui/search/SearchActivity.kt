@@ -79,17 +79,14 @@ class SearchActivity : AppCompatActivity() {
                 }
                 AnalyticsHelper.logStandSearch(this@SearchActivity, standId)
                 val results = repo.busesAtStand(standId)
-                val stripByRoute = results.associate { result ->
-                    result.routeId to NearbyTimes.forUsers(stopsByRoute[result.routeId], listOf(standId), listOf(true))
-                }
                 val nearbyByRoute = results.associate { result ->
                     result.routeId to if (result.atTime.isNullOrBlank()) {
-                        NearbyTimes.find(stopsByRoute[result.routeId], standId, true, maxDistance = 4)
+                        NearbyTimes.find(stopsByRoute[result.routeId], standId, true)
                     } else null
                 }
                 val names = repo.getPlacesById(
                     results.flatMap { listOf(it.routeFromId, it.routeToId) }.toSet() + standId +
-                        stripByRoute.values.flatten().map { it.placeId }
+                        nearbyByRoute.values.mapNotNull { it?.placeId }
                 )
                 fun name(id: String) = names[id]?.displayName(lang) ?: id
 
@@ -102,7 +99,14 @@ class SearchActivity : AppCompatActivity() {
                     val routeEndpoints = "${name(result.routeFromId)} → ${name(result.routeToId)}"
                     val primaryTitle = result.serviceName?.takeIf { it.isNotBlank() } ?: routeEndpoints
                     val subtitle = if (primaryTitle == routeEndpoints) null else routeEndpoints
-                    val strip = stripByRoute[result.routeId].orEmpty().map { stop ->
+                    val routeStops = stopsByRoute[result.routeId].orEmpty()
+                    val selectedStops = listOfNotNull(
+                        routeStops.firstOrNull { it.placeId == standId },
+                        nearbyByRoute[result.routeId]?.let { nearby ->
+                            routeStops.firstOrNull { it.placeId == nearby.placeId }
+                        }
+                    ).distinctBy { it.stopOrder }.sortedBy { it.stopOrder }
+                    val strip = selectedStops.map { stop ->
                         val isUserStop = stop.placeId == standId
                         RouteStripStop(
                             name = name(stop.placeId),
@@ -135,17 +139,19 @@ class SearchActivity : AppCompatActivity() {
                 }
                 AnalyticsHelper.logSearchEvent(this@SearchActivity, fromId, toId, "bus")
                 val results = repo.searchBusRoutes(fromId, toId)
-                val stripByRoute = results.associate { result ->
-                    result.routeId to NearbyTimes.forUsers(stopsByRoute[result.routeId], listOf(fromId, toId), listOf(true, false))
-                }
                 val nearFrom = results.associate { result ->
                     result.routeId to if (result.fromTime.isNullOrBlank()) {
-                        NearbyTimes.find(stopsByRoute[result.routeId], fromId, true, toId, 4)
+                        NearbyTimes.find(stopsByRoute[result.routeId], fromId, true, toId)
+                    } else null
+                }
+                val nearTo = results.associate { result ->
+                    result.routeId to if (result.toTime.isNullOrBlank()) {
+                        NearbyTimes.find(stopsByRoute[result.routeId], toId, false, fromId)
                     } else null
                 }
                 val names = repo.getPlacesById(
                     results.flatMap { listOf(it.routeFromId, it.routeToId) }.toSet() + fromId + toId +
-                        stripByRoute.values.flatten().map { it.placeId }
+                        nearFrom.values.mapNotNull { it?.placeId } + nearTo.values.mapNotNull { it?.placeId }
                 )
                 fun name(id: String) = names[id]?.displayName(lang) ?: id
 
@@ -163,7 +169,14 @@ class SearchActivity : AppCompatActivity() {
                         routeEndpoints.takeIf { it != primaryTitle },
                         result.info?.takeIf { it.isNotBlank() }
                     ).joinToString(" • ").ifEmpty { null }
-                    val strip = stripByRoute[result.routeId].orEmpty().map { stop ->
+                    val routeStops = stopsByRoute[result.routeId].orEmpty()
+                    val selectedStops = listOfNotNull(
+                        routeStops.firstOrNull { it.placeId == fromId },
+                        nearFrom[result.routeId]?.let { nearby -> routeStops.firstOrNull { it.placeId == nearby.placeId } },
+                        nearTo[result.routeId]?.let { nearby -> routeStops.firstOrNull { it.placeId == nearby.placeId } },
+                        routeStops.firstOrNull { it.placeId == toId }
+                    ).distinctBy { it.stopOrder }.sortedBy { it.stopOrder }
+                    val strip = selectedStops.map { stop ->
                         val isUserStop = stop.placeId == fromId || stop.placeId == toId
                         RouteStripStop(
                             name = name(stop.placeId),
