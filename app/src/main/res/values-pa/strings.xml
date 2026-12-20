@@ -291,4 +291,5 @@
     <string name="time_na">ਸਮਾਂ ਉਪਲਬਧ ਨਹੀਂ</string>
     <string name="nearby_stop_time">ਨੇੜਲਾ ਸਟਾਪ: %1$s ਤੇ %2$s</string>
     <string name="nearby_time_may_differ">ਤੁਹਾਡੇ ਸਟਾਪ ਦਾ ਸਮਾਂ ਵੱਖਰਾ ਹੋ ਸਕਦਾ ਹੈ।</string>
+    <string name="search_route_strip_legend">○ ਤੁਹਾਡਾ ਪੜਾਅ   ● ਨੇੜਲਾ ਪੜਾਅ, ਜਿੱਥੇ ਸਮਾਂ ਮੌਜੂਦ ਹੈ</string>
 </resources>

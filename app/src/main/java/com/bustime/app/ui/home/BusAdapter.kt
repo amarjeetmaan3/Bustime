@@ -1,8 +1,13 @@
 package com.bustime.app.ui.home
 
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.bustime.app.R
@@ -11,6 +16,13 @@ import com.bustime.app.ui.common.GlowBorderDrawable
 import com.bustime.app.ui.common.applyBouncyPress
 import com.bustime.app.utils.ContactActions
 import com.google.android.gms.ads.nativead.NativeAd
+
+data class RouteStripStop(
+    val name: String,
+    val time: String,
+    val isUserStop: Boolean,
+    val hasTime: Boolean
+)
 
 data class BusItem(
     val routeId: String,
@@ -30,29 +42,20 @@ data class BusItem(
     val arrivalMissing: Boolean = false,
     val nearbyNote: String? = null,
     val sortMinutes: Int? = null,
-    val glow: Boolean = false
+    val glow: Boolean = false,
+    val routeStripStops: List<RouteStripStop> = emptyList()
 )
 
 class BusAdapter(private val onClick: (BusItem) -> Unit) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     private var items: List<BusItem> = emptyList()
-    // Each pair contains the number of route results before the ad and that ad's own SDK details.
     private var nativeAds: List<Pair<Int, NativeAd>> = emptyList()
     private var nativePositions: List<Int> = emptyList()
 
     class RouteVH(view: View) : RecyclerView.ViewHolder(view) {
-        val tvTime: TextView = view.findViewById(R.id.tvBusTime)
-        val tvFromStop: TextView = view.findViewById(R.id.tvFromStop)
-        val tvArrivalTime: TextView = view.findViewById(R.id.tvBusArrivalTime)
-        val tvToStop: TextView = view.findViewById(R.id.tvToStop)
-        val layoutArrivalColumn: View = view.findViewById(R.id.layoutArrivalColumn)
-        val layoutDurationPill: View = view.findViewById(R.id.layoutDurationPill)
-        val tvDurationPill: TextView = view.findViewById(R.id.tvDurationPill)
-        val highwayTrackBox: View = view.findViewById(R.id.highwayTrackBox)
-        val tvServiceBadge: TextView = view.findViewById(R.id.tvServiceBadge)
+        val strip: LinearLayout = view.findViewById(R.id.routeStripContainer)
         val tvTitle: TextView = view.findViewById(R.id.tvBusTitle)
         val tvExtra: TextView = view.findViewById(R.id.tvBusExtra)
         val btnCall: View = view.findViewById(R.id.btnBusCall)
-        val tvNearby: TextView = view.findViewById(R.id.tvBusNearby)
         val glowBorder: View = view.findViewById(R.id.glowBorder)
     }
 
@@ -60,9 +63,8 @@ class BusAdapter(private val onClick: (BusItem) -> Unit) : RecyclerView.Adapter<
         val tvTitle: TextView = view.findViewById(R.id.tvStandBusTitle)
         val tvRoute: TextView = view.findViewById(R.id.tvStandBusRoute)
         val tvMeta: TextView = view.findViewById(R.id.tvStandBusMeta)
-        val tvTime: TextView = view.findViewById(R.id.tvStandBusTime)
+        val strip: LinearLayout = view.findViewById(R.id.routeStripContainer)
         val btnCall: View = view.findViewById(R.id.btnStandBusCall)
-        val tvNearby: TextView = view.findViewById(R.id.tvStandBusNearby)
         val glowBorder: View = view.findViewById(R.id.glowBorder)
     }
 
@@ -89,12 +91,8 @@ class BusAdapter(private val onClick: (BusItem) -> Unit) : RecyclerView.Adapter<
                     AdMobAdsManager.buildNativeAdView(parent.context, nativeAds[adIndex].second)
                 ) {}
             }
-            viewType == TYPE_STAND -> {
-                StandVH(inflater.inflate(R.layout.item_bus_stand, parent, false))
-            }
-            else -> {
-                RouteVH(inflater.inflate(R.layout.item_bus, parent, false))
-            }
+            viewType == TYPE_STAND -> StandVH(inflater.inflate(R.layout.item_bus_stand, parent, false))
+            else -> RouteVH(inflater.inflate(R.layout.item_bus, parent, false))
         }
     }
 
@@ -106,101 +104,134 @@ class BusAdapter(private val onClick: (BusItem) -> Unit) : RecyclerView.Adapter<
 
         if (holder is StandVH) {
             holder.tvTitle.text = item.title
-            holder.tvTime.text = item.time
-            styleTime(holder.tvTime, item.timeMissing, 16.5f)
-            bindNearby(holder.tvNearby, item.nearbyNote)
+            bindOptionalText(holder.tvRoute, item.routeSubtitle)
+            bindOptionalText(holder.tvMeta, item.metaPill)
+            bindRouteStrip(holder.strip, item.routeStripStops)
             bindGlow(holder.glowBorder, item.glow, 18f)
-            if (item.routeSubtitle.isNullOrBlank()) {
-                holder.tvRoute.visibility = View.GONE
-            } else {
-                holder.tvRoute.text = item.routeSubtitle
-                holder.tvRoute.visibility = View.VISIBLE
-            }
-            if (item.metaPill.isNullOrBlank()) {
-                holder.tvMeta.visibility = View.GONE
-            } else {
-                holder.tvMeta.text = item.metaPill
-                holder.tvMeta.visibility = View.VISIBLE
-            }
-            val contact = item.contact
-            if (contact.isNullOrEmpty()) {
-                holder.btnCall.visibility = View.GONE
-                holder.btnCall.setOnClickListener(null)
-            } else {
-                holder.btnCall.visibility = View.VISIBLE
-                holder.btnCall.applyBouncyPress()
-                holder.btnCall.setOnClickListener { ContactActions.dial(it.context, contact) }
-            }
+            bindCall(holder.btnCall, item.contact)
             holder.itemView.applyBouncyPress()
             holder.itemView.setOnClickListener { onClick(item) }
             return
         }
 
         val routeHolder = holder as RouteVH
-        routeHolder.tvTime.text = item.time
-        styleTime(routeHolder.tvTime, item.timeMissing, 18.5f)
-        styleTime(routeHolder.tvArrivalTime, item.arrivalMissing, 18.5f)
-        bindNearby(routeHolder.tvNearby, item.nearbyNote)
-        bindGlow(routeHolder.glowBorder, item.glow, 20f)
         routeHolder.tvTitle.text = item.title
-        routeHolder.tvFromStop.text = item.fromStopName.orEmpty()
-        routeHolder.tvFromStop.visibility = if (item.fromStopName.isNullOrBlank()) View.GONE else View.VISIBLE
-        routeHolder.tvToStop.text = item.toStopName.orEmpty()
-        routeHolder.tvToStop.visibility = if (item.toStopName.isNullOrBlank()) View.GONE else View.VISIBLE
-
-        if (item.serviceBadge.isNullOrBlank()) {
-            routeHolder.tvServiceBadge.visibility = View.GONE
-        } else {
-            routeHolder.tvServiceBadge.text = item.serviceBadge
-            routeHolder.tvServiceBadge.visibility = View.VISIBLE
-        }
-
-        if (item.arrivalTime.isNullOrBlank()) {
-            routeHolder.layoutArrivalColumn.visibility = View.GONE
-            routeHolder.highwayTrackBox.visibility = View.GONE
-        } else {
-            routeHolder.tvArrivalTime.text = item.arrivalTime
-            routeHolder.layoutArrivalColumn.visibility = View.VISIBLE
-            routeHolder.highwayTrackBox.visibility = View.VISIBLE
-            if (item.durationLabel.isNullOrBlank()) {
-                routeHolder.layoutDurationPill.visibility = View.GONE
-            } else {
-                routeHolder.tvDurationPill.text = item.durationLabel
-                routeHolder.layoutDurationPill.visibility = View.VISIBLE
-            }
-        }
-
-        routeHolder.tvExtra.text = item.extra.orEmpty()
-        routeHolder.tvExtra.visibility = if (item.extra.isNullOrEmpty()) View.GONE else View.VISIBLE
-
-        val contact = item.contact
-        if (contact.isNullOrEmpty()) {
-            routeHolder.btnCall.visibility = View.GONE
-            routeHolder.btnCall.setOnClickListener(null)
-        } else {
-            routeHolder.btnCall.visibility = View.VISIBLE
-            routeHolder.btnCall.applyBouncyPress()
-            routeHolder.btnCall.setOnClickListener { ContactActions.dial(it.context, contact) }
-        }
+        bindOptionalText(routeHolder.tvExtra, item.extra)
+        bindRouteStrip(routeHolder.strip, item.routeStripStops)
+        bindGlow(routeHolder.glowBorder, item.glow, 20f)
+        bindCall(routeHolder.btnCall, item.contact)
         routeHolder.itemView.applyBouncyPress()
         routeHolder.itemView.setOnClickListener { onClick(item) }
     }
 
-    override fun getItemCount(): Int = items.size + nativeAds.size
-
-    /** A missing time is shown small and muted so it is not mistaken for a real time. */
-    private fun styleTime(view: TextView, missing: Boolean, normalSp: Float) {
-        val color = if (missing) R.color.textMuted else R.color.textPrimary
-        view.setTextColor(androidx.core.content.ContextCompat.getColor(view.context, color))
-        view.textSize = if (missing) 12.5f else normalSp
-    }
-
-    private fun bindNearby(view: TextView, note: String?) {
-        if (note.isNullOrBlank()) {
+    private fun bindOptionalText(view: TextView, value: String?) {
+        if (value.isNullOrBlank()) {
             view.visibility = View.GONE
         } else {
-            view.text = note
+            view.text = value
             view.visibility = View.VISIBLE
+        }
+    }
+
+    private fun bindCall(view: View, contact: String?) {
+        if (contact.isNullOrEmpty()) {
+            view.visibility = View.GONE
+            view.setOnClickListener(null)
+        } else {
+            view.visibility = View.VISIBLE
+            view.applyBouncyPress()
+            view.setOnClickListener { ContactActions.dial(it.context, contact) }
+        }
+    }
+
+    private fun bindRouteStrip(container: LinearLayout, stops: List<RouteStripStop>) {
+        container.removeAllViews()
+        container.visibility = if (stops.isEmpty()) View.GONE else View.VISIBLE
+        if (stops.isEmpty()) return
+
+        val density = container.resources.displayMetrics.density
+        fun dp(value: Int) = (value * density + 0.5f).toInt()
+        val amber = 0xFFF59E0B.toInt()
+        val rail = 0xFFD5CBBF.toInt()
+        val primary = 0xFF161B22.toInt()
+        val secondary = 0xFF535E6E.toInt()
+        val muted = 0xFF7A8493.toInt()
+
+        stops.forEachIndexed { index, stop ->
+            val column = LinearLayout(container.context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(dp(116), ViewGroup.LayoutParams.WRAP_CONTENT)
+            }
+            val track = FrameLayout(container.context).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(18)
+                )
+            }
+            if (stops.size > 1) {
+                val line = View(container.context).apply {
+                    setBackgroundColor(rail)
+                    val left = if (index == 0) dp(58) else 0
+                    val right = if (index == stops.lastIndex) dp(58) else 0
+                    layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(2), Gravity.CENTER_VERTICAL
+                    ).apply {
+                        leftMargin = left
+                        rightMargin = right
+                    }
+                }
+                track.addView(line)
+            }
+            val dot = View(container.context).apply {
+                val shape = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    if (stop.isUserStop) {
+                        setColor(0xFFFFFFFF.toInt())
+                        setStroke(dp(2), primary)
+                    } else {
+                        setColor(amber)
+                        setStroke(dp(1), amber)
+                    }
+                }
+                background = shape
+                layoutParams = FrameLayout.LayoutParams(dp(11), dp(11), Gravity.CENTER)
+            }
+            track.addView(dot)
+            column.addView(track)
+
+            val name = TextView(container.context).apply {
+                text = stop.name
+                gravity = Gravity.CENTER
+                textAlignment = View.TEXT_ALIGNMENT_CENTER
+                maxLines = 2
+                setTextColor(if (stop.isUserStop) primary else secondary)
+                textSize = 11.5f
+                typeface = Typeface.create("sans-serif", if (stop.isUserStop) Typeface.BOLD else Typeface.NORMAL)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(34)
+                ).apply { topMargin = dp(2) }
+            }
+            column.addView(name)
+
+            val time = TextView(container.context).apply {
+                text = stop.time
+                gravity = Gravity.CENTER
+                textAlignment = View.TEXT_ALIGNMENT_CENTER
+                typeface = Typeface.create("monospace", Typeface.BOLD)
+                textSize = 18.5f
+                setTextColor(
+                    when {
+                        !stop.isUserStop -> amber
+                        !stop.hasTime -> muted
+                        else -> primary
+                    }
+                )
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(1) }
+            }
+            column.addView(time)
+            container.addView(column)
         }
     }
 
@@ -239,6 +270,8 @@ class BusAdapter(private val onClick: (BusItem) -> Unit) : RecyclerView.Adapter<
         super.onViewRecycled(holder)
         glowOf(holder)?.stop()
     }
+
+    override fun getItemCount(): Int = items.size + nativeAds.size
 
     companion object {
         private const val TYPE_ROUTE = 0

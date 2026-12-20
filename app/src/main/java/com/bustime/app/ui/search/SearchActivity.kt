@@ -16,6 +16,7 @@ import com.bustime.app.ui.common.TransitDurationFormatter
 import com.bustime.app.ui.details.RouteDetailActivity
 import com.bustime.app.ui.home.BusAdapter
 import com.bustime.app.ui.home.BusItem
+import com.bustime.app.ui.home.RouteStripStop
 import com.bustime.app.utils.AnalyticsHelper
 import com.bustime.app.utils.LanguageHelper
 import com.bustime.app.utils.NearbyTimes
@@ -24,9 +25,7 @@ import com.bustime.app.utils.TimeFormat
 import kotlinx.coroutines.launch
 
 /**
- * सर्च का नतीजा अलग पेज पर। दो तरह से खुलता है:
- *  MODE = "route": FROM_ID और TO_ID के साथ (From -> To)
- *  MODE = "stand": STAND_ID के साथ (बस स्टैंड पर आने-जाने वाली बसें)
+ * Search results for From → To routes and buses passing a selected stand.
  */
 class SearchActivity : AppCompatActivity() {
 
@@ -49,12 +48,12 @@ class SearchActivity : AppCompatActivity() {
         val tvTitle = findViewById<TextView>(R.id.tvSearchTitle)
         val tvSubtitle = findViewById<TextView>(R.id.tvSearchSubtitle)
         val tvEmpty = findViewById<TextView>(R.id.tvSearchEmpty)
+        val tvLegend = findViewById<TextView>(R.id.tvSearchRouteLegend)
         val recycler = findViewById<RecyclerView>(R.id.recyclerViewResults)
         recycler.layoutManager = LinearLayoutManager(this)
         val adapter = BusAdapter { item ->
             val detailIntent = Intent(this, RouteDetailActivity::class.java)
                 .putExtra("ROUTE_ID", item.routeId)
-            // Route search context lets the detail screen highlight the exact selected From/To stops.
             if (mode == "route") {
                 intent.getStringExtra("FROM_ID")?.let { detailIntent.putExtra("SEARCH_FROM_ID", it) }
                 intent.getStringExtra("TO_ID")?.let { detailIntent.putExtra("SEARCH_TO_ID", it) }
@@ -68,6 +67,7 @@ class SearchActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val lang = LanguageHelper.current()
             val stopsByRoute = repo.getAllRouteStops().groupBy { it.routeId }
+                .mapValues { (_, stops) -> stops.sortedBy { it.stopOrder } }
             val items: List<BusItem>
             val emptyRes: Int
 
@@ -80,12 +80,17 @@ class SearchActivity : AppCompatActivity() {
                 }
                 AnalyticsHelper.logStandSearch(this@SearchActivity, standId)
                 val results = repo.busesAtStand(standId)
-                val nearby = results.associate { r ->
-                    r.routeId to if (r.atTime.isNullOrBlank()) NearbyTimes.find(stopsByRoute[r.routeId], standId, true) else null
+                val stripByRoute = results.associate { result ->
+                    result.routeId to NearbyTimes.forUsers(stopsByRoute[result.routeId], listOf(standId), listOf(true))
+                }
+                val nearbyByRoute = results.associate { result ->
+                    result.routeId to if (result.atTime.isNullOrBlank()) {
+                        NearbyTimes.find(stopsByRoute[result.routeId], standId, true, maxDistance = 4)
+                    } else null
                 }
                 val names = repo.getPlacesById(
-                    results.flatMap { listOf(it.routeFromId, it.routeToId) }.toSet() +
-                        nearby.values.mapNotNull { it?.placeId }
+                    results.flatMap { listOf(it.routeFromId, it.routeToId) }.toSet() + standId +
+                        stripByRoute.values.flatten().map { it.placeId }
                 )
                 fun name(id: String) = names[id]?.displayName(lang) ?: id
 
@@ -94,27 +99,32 @@ class SearchActivity : AppCompatActivity() {
                 tvSubtitle.visibility = View.VISIBLE
                 emptyRes = R.string.no_stand_buses
 
-                items = results.map { r ->
-                    val routeEndpoints = "${name(r.routeFromId)} → ${name(r.routeToId)}"
-                    val primaryTitle = r.serviceName?.takeIf { it.isNotBlank() } ?: routeEndpoints
+                items = results.map { result ->
+                    val routeEndpoints = "${name(result.routeFromId)} → ${name(result.routeToId)}"
+                    val primaryTitle = result.serviceName?.takeIf { it.isNotBlank() } ?: routeEndpoints
                     val subtitle = if (primaryTitle == routeEndpoints) null else routeEndpoints
-                    val near = nearby[r.routeId]
-                    val missing = r.atTime.isNullOrBlank()
+                    val strip = stripByRoute[result.routeId].orEmpty().map { stop ->
+                        val isUserStop = stop.placeId == standId
+                        RouteStripStop(
+                            name = name(stop.placeId),
+                            time = if (isUserStop && stop.time.isNullOrBlank()) "--" else TimeFormat.format(stop.time),
+                            isUserStop = isUserStop,
+                            hasTime = !stop.time.isNullOrBlank()
+                        )
+                    }
+                    val nearbyTime = nearbyByRoute[result.routeId]?.time
                     BusItem(
-                        routeId = r.routeId,
-                        time = if (missing) getString(R.string.time_na) else TimeFormat.format(r.atTime),
+                        routeId = result.routeId,
+                        time = "--",
                         title = primaryTitle,
-                        extra = r.info?.takeIf { it.isNotBlank() },
-                        contact = r.contact,
+                        extra = result.info?.takeIf { it.isNotBlank() },
+                        contact = result.contact,
                         isStandMode = true,
                         routeSubtitle = subtitle,
-                        metaPill = r.info?.takeIf { it.isNotBlank() },
-                        timeMissing = missing,
-                        nearbyNote = near?.let {
-                            getString(R.string.nearby_stop_time, name(it.placeId), TimeFormat.format(it.time)) +
-                                "\n" + getString(R.string.nearby_time_may_differ)
-                        },
-                        sortMinutes = NearbyTimes.minutes(r.atTime) ?: near?.let { NearbyTimes.minutes(it.time) }
+                        metaPill = result.info?.takeIf { it.isNotBlank() },
+                        timeMissing = result.atTime.isNullOrBlank(),
+                        sortMinutes = NearbyTimes.minutes(result.atTime) ?: NearbyTimes.minutes(nearbyTime),
+                        routeStripStops = strip
                     )
                 }
             } else {
@@ -126,15 +136,17 @@ class SearchActivity : AppCompatActivity() {
                 }
                 AnalyticsHelper.logSearchEvent(this@SearchActivity, fromId, toId, "bus")
                 val results = repo.searchBusRoutes(fromId, toId)
-                val nearFrom = results.associate { r ->
-                    r.routeId to if (r.fromTime.isNullOrBlank()) NearbyTimes.find(stopsByRoute[r.routeId], fromId, true, toId) else null
+                val stripByRoute = results.associate { result ->
+                    result.routeId to NearbyTimes.forUsers(stopsByRoute[result.routeId], listOf(fromId, toId), listOf(true, false))
                 }
-                val nearTo = results.associate { r ->
-                    r.routeId to if (r.toTime.isNullOrBlank()) NearbyTimes.find(stopsByRoute[r.routeId], toId, false, fromId) else null
+                val nearFrom = results.associate { result ->
+                    result.routeId to if (result.fromTime.isNullOrBlank()) {
+                        NearbyTimes.find(stopsByRoute[result.routeId], fromId, true, toId, 4)
+                    } else null
                 }
                 val names = repo.getPlacesById(
                     results.flatMap { listOf(it.routeFromId, it.routeToId) }.toSet() + fromId + toId +
-                        nearFrom.values.mapNotNull { it?.placeId } + nearTo.values.mapNotNull { it?.placeId }
+                        stripByRoute.values.flatten().map { it.placeId }
                 )
                 fun name(id: String) = names[id]?.displayName(lang) ?: id
 
@@ -145,48 +157,49 @@ class SearchActivity : AppCompatActivity() {
                 tvSubtitle.visibility = View.VISIBLE
                 emptyRes = R.string.no_buses
 
-                items = results.map { r ->
-                    val routeEndpoints = "${name(r.routeFromId)} → ${name(r.routeToId)}"
-                    val primaryTitle = r.serviceName?.takeIf { it.isNotBlank() } ?: routeEndpoints
+                items = results.map { result ->
+                    val routeEndpoints = "${name(result.routeFromId)} → ${name(result.routeToId)}"
+                    val primaryTitle = result.serviceName?.takeIf { it.isNotBlank() } ?: routeEndpoints
                     val footerInfo = listOfNotNull(
                         routeEndpoints.takeIf { it != primaryTitle },
-                        r.info?.takeIf { it.isNotBlank() }
+                        result.info?.takeIf { it.isNotBlank() }
                     ).joinToString(" • ").ifEmpty { null }
-                    val fromMissing = r.fromTime.isNullOrBlank()
-                    val toMissing = r.toTime.isNullOrBlank()
-                    val nf = nearFrom[r.routeId]
-                    val nt = nearTo[r.routeId]
-                    val noteLines = listOfNotNull(
-                        nf?.let { getString(R.string.nearby_stop_time, name(it.placeId), TimeFormat.format(it.time)) },
-                        nt?.let { getString(R.string.nearby_stop_time, name(it.placeId), TimeFormat.format(it.time)) }
-                    )
+                    val strip = stripByRoute[result.routeId].orEmpty().map { stop ->
+                        val isUserStop = stop.placeId == fromId || stop.placeId == toId
+                        RouteStripStop(
+                            name = name(stop.placeId),
+                            time = if (isUserStop && stop.time.isNullOrBlank()) "--" else TimeFormat.format(stop.time),
+                            isUserStop = isUserStop,
+                            hasTime = !stop.time.isNullOrBlank()
+                        )
+                    }
                     BusItem(
-                        routeId = r.routeId,
-                        time = if (fromMissing) getString(R.string.time_na) else TimeFormat.format(r.fromTime),
+                        routeId = result.routeId,
+                        time = "--",
                         title = primaryTitle,
                         extra = footerInfo,
-                        contact = r.contact,
-                        arrivalTime = if (toMissing) getString(R.string.time_na) else TimeFormat.format(r.toTime),
-                        durationLabel = TransitDurationFormatter.formatBetween(r.fromTime, r.toTime),
+                        contact = result.contact,
                         fromStopName = fromLabel,
                         toStopName = toLabel,
-                        timeMissing = fromMissing,
-                        arrivalMissing = toMissing,
-                        nearbyNote = if (noteLines.isEmpty()) null
-                            else (noteLines + getString(R.string.nearby_time_may_differ)).joinToString("\n"),
-                        sortMinutes = NearbyTimes.minutes(r.fromTime) ?: nf?.let { NearbyTimes.minutes(it.time) }
+                        timeMissing = result.fromTime.isNullOrBlank(),
+                        arrivalMissing = result.toTime.isNullOrBlank(),
+                        sortMinutes = NearbyTimes.minutes(result.fromTime)
+                            ?: nearFrom[result.routeId]?.let { NearbyTimes.minutes(it.time) },
+                        routeStripStops = strip
                     )
                 }
             }
 
-            // Time order from the start of the day (a 12:15 AM bus comes first); buses with no usable time go last.
-            val ordered = items.sortedBy { it.sortMinutes ?: Int.MAX_VALUE }
+            // Actual searched-stop time first; otherwise the nearest real same-route stop time.
+            // Null times remain last, including across midnight (00:xx sorts first).
+            val ordered = items.sortedWith(
+                compareBy<BusItem>({ it.sortMinutes ?: Int.MAX_VALUE }, { it.routeId })
+            )
             val now = Calendar.getInstance().let { it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE) }
             val glowIndexes = comingUpIndexes(ordered, now)
             val shown = ordered.mapIndexed { i, item -> if (i in glowIndexes) item.copy(glow = true) else item }
 
             adapter.submit(shown)
-            // Land on the buses that matter now, leaving the card above them visible so the person knows more is above.
             val first = glowIndexes.minOrNull()
             if (first != null && first >= 2) {
                 recycler.post {
@@ -196,6 +209,7 @@ class SearchActivity : AppCompatActivity() {
             recycler.scheduleLayoutAnimation()
             tvEmpty.setText(emptyRes)
             tvEmpty.visibility = if (shown.isEmpty()) View.VISIBLE else View.GONE
+            tvLegend.visibility = if (shown.isEmpty()) View.GONE else View.VISIBLE
             if (shown.isNotEmpty()) {
                 AdMobAdsManager.loadNativeAds(this@SearchActivity, shown.size) { nativeAds, _ ->
                     if (!isFinishing && !isDestroyed && nativeAds.isNotEmpty()) {
