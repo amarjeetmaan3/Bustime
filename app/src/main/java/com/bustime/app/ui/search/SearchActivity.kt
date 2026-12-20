@@ -114,9 +114,7 @@ class SearchActivity : AppCompatActivity() {
                             name = name(stop.placeId),
                             time = if (isUserStop && stop.time.isNullOrBlank()) "--" else TimeFormat.format(stop.time),
                             isUserStop = isUserStop,
-                            hasTime = !stop.time.isNullOrBlank(),
-                            isFrom = stop.placeId == fromId,
-                            isTo = stop.placeId == toId
+                            hasTime = !stop.time.isNullOrBlank()
                         )
                     }
                     val nearbyTime = nearbyByRoute[result.routeId]?.time
@@ -203,7 +201,9 @@ class SearchActivity : AppCompatActivity() {
                             name = name(stop.placeId),
                             time = if (isUserStop && stop.time.isNullOrBlank()) "--" else TimeFormat.format(stop.time),
                             isUserStop = isUserStop,
-                            hasTime = !stop.time.isNullOrBlank()
+                            hasTime = !stop.time.isNullOrBlank(),
+                            isFrom = stop.placeId == fromId,
+                            isTo = stop.placeId == toId
                         )
                     }
                     BusItem(
