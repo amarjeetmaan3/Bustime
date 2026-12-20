@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.bustime.app.R
 import com.bustime.app.ads.AdMobAdsManager
@@ -56,6 +57,7 @@ class BusAdapter(private val onClick: (BusItem) -> Unit) : RecyclerView.Adapter<
         val tvTitle: TextView = view.findViewById(R.id.tvBusTitle)
         val tvExtra: TextView = view.findViewById(R.id.tvBusExtra)
         val btnCall: View = view.findViewById(R.id.btnBusCall)
+        val footer: View = view.findViewById(R.id.busFooter)
         val glowBorder: View = view.findViewById(R.id.glowBorder)
     }
 
@@ -120,6 +122,7 @@ class BusAdapter(private val onClick: (BusItem) -> Unit) : RecyclerView.Adapter<
         bindRouteStrip(routeHolder.strip, item.routeStripStops)
         bindGlow(routeHolder.glowBorder, item.glow, 20f)
         bindCall(routeHolder.btnCall, item.contact)
+        routeHolder.footer.visibility = if (!item.extra.isNullOrBlank() || !item.contact.isNullOrBlank()) View.VISIBLE else View.GONE
         routeHolder.itemView.applyBouncyPress()
         routeHolder.itemView.setOnClickListener { onClick(item) }
     }
@@ -152,16 +155,17 @@ class BusAdapter(private val onClick: (BusItem) -> Unit) : RecyclerView.Adapter<
         val density = container.resources.displayMetrics.density
         fun dp(value: Int) = (value * density + 0.5f).toInt()
         val amber = 0xFFF59E0B.toInt()
-        val rail = 0xFFD5CBBF.toInt()
-        val primary = 0xFF161B22.toInt()
-        val secondary = 0xFF535E6E.toInt()
-        val muted = 0xFF7A8493.toInt()
+        val rail = ContextCompat.getColor(container.context, R.color.divider)
+        val primary = ContextCompat.getColor(container.context, R.color.colorPrimary)
+        val userText = ContextCompat.getColor(container.context, R.color.textPrimary)
+        val secondary = ContextCompat.getColor(container.context, R.color.textSecondary)
+        val muted = ContextCompat.getColor(container.context, R.color.textMuted)
 
         stops.forEachIndexed { index, stop ->
             val column = LinearLayout(container.context).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(dp(116), ViewGroup.LayoutParams.WRAP_CONTENT)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
             val track = FrameLayout(container.context).apply {
                 layoutParams = LinearLayout.LayoutParams(
@@ -171,8 +175,8 @@ class BusAdapter(private val onClick: (BusItem) -> Unit) : RecyclerView.Adapter<
             if (stops.size > 1) {
                 val line = View(container.context).apply {
                     setBackgroundColor(rail)
-                    val left = if (index == 0) dp(58) else 0
-                    val right = if (index == stops.lastIndex) dp(58) else 0
+                    val left = if (index == 0) dp(42) else 0
+                    val right = if (index == stops.lastIndex) dp(42) else 0
                     layoutParams = FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, dp(2), Gravity.CENTER_VERTICAL
                     ).apply {
@@ -186,8 +190,8 @@ class BusAdapter(private val onClick: (BusItem) -> Unit) : RecyclerView.Adapter<
                 val shape = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
                     if (stop.isUserStop) {
-                        setColor(0xFFFFFFFF.toInt())
-                        setStroke(dp(2), primary)
+                        setColor(android.graphics.Color.TRANSPARENT)
+                        setStroke(dp(3), primary)
                     } else {
                         setColor(amber)
                         setStroke(dp(1), amber)
@@ -204,8 +208,8 @@ class BusAdapter(private val onClick: (BusItem) -> Unit) : RecyclerView.Adapter<
                 gravity = Gravity.CENTER
                 textAlignment = View.TEXT_ALIGNMENT_CENTER
                 maxLines = 2
-                setTextColor(if (stop.isUserStop) primary else secondary)
-                textSize = 11.5f
+                setTextColor(if (stop.isUserStop) userText else secondary)
+                textSize = 12f
                 typeface = Typeface.create("sans-serif", if (stop.isUserStop) Typeface.BOLD else Typeface.NORMAL)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(34)

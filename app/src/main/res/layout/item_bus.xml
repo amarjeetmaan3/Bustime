@@ -80,7 +80,7 @@
 
             <LinearLayout
                 android:id="@+id/routeStripContainer"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
                 android:paddingHorizontal="4dp"
@@ -88,6 +88,7 @@
         </HorizontalScrollView>
 
         <com.google.android.material.card.MaterialCardView
+            android:id="@+id/busFooter"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="14dp"

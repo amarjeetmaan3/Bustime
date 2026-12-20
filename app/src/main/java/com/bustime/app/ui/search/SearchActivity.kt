@@ -12,7 +12,6 @@ import androidx.recyclerview.widget.RecyclerView
 import com.bustime.app.R
 import com.bustime.app.ads.AdMobAdsManager
 import com.bustime.app.data.repository.AppRepository
-import com.bustime.app.ui.common.TransitDurationFormatter
 import com.bustime.app.ui.details.RouteDetailActivity
 import com.bustime.app.ui.home.BusAdapter
 import com.bustime.app.ui.home.BusItem
