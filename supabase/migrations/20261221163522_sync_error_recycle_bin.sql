@@ -10,6 +10,8 @@ alter table public.sync_error_recycle_bin enable row level security;
 revoke all on public.sync_error_recycle_bin from anon, authenticated;
 grant all on public.sync_error_recycle_bin to service_role;
 
+drop function if exists public.manage_sync_error_recycle(text,uuid,bigint,text,text,bigint);
+
 create or replace function public.manage_sync_error_recycle(
   p_action text,
   p_device_id uuid default null,
