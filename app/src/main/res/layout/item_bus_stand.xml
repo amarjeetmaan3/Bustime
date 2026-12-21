@@ -101,22 +101,15 @@
                 app:tint="#FFFFFF" />
         </LinearLayout>
 
-        <HorizontalScrollView
-            android:id="@+id/routeStripScroll"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:fillViewport="true"
-            android:overScrollMode="never"
-            android:scrollbars="none">
-
-            <LinearLayout
+        <LinearLayout
                 android:id="@+id/routeStripContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
+                android:clickable="false"
+                android:focusable="false"
                 android:paddingHorizontal="4dp"
                 android:paddingBottom="4dp" />
-        </HorizontalScrollView>
     </LinearLayout>
 
     <View

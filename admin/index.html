@@ -669,13 +669,13 @@ var filters = { places:'', placeKind:'', routes:'' };
 
 var NAV = [
   ['dashboard','Dashboard'], ['analytics','Analytics & Stats'], ['bus','Bus'],
-  ['review','Review Center'], ['content','App Text & Warnings'], ['advertisement','Advertisement'], ['history','History'], ['settings','Settings']
+  ['review','Review Center'], ['content','App Text & Warnings'], ['advertisement','Advertisement'], ['history','History'], ['errors','Sync Errors'], ['settings','Settings']
 ];
 var TITLES = {
   dashboard:'Dashboard', analytics:'Analytics & Stats', bus:'Bus', places:'Bus · Places',
   routes:'Bus · Routes', busRequests:'Review Center · Add Route / Pending Bus Route', addBus:'Bus · Add Your Bus', busDirectory:'Bus · Operator Directory',
   corrections:'Review Center · Route Corrections', feedbackReview:'Review Center · Feedback',
-  review:'Review Center', content:'App Text & Warnings', advertisement:'Advertisement', settings:'Settings', history:'History', recycleBin:'Recycle Bin'
+  review:'Review Center', content:'App Text & Warnings', advertisement:'Advertisement', settings:'Settings', history:'History', errors:'Sync Errors', recycleBin:'Recycle Bin'
 };
 
 // ============ Helpers ============
@@ -933,28 +933,10 @@ function historyChanged(row) {
   return out.length ? 'Changed: ' + out.join(', ') : 'Re-published, no field changed (restore or repeat)';
 }
 function viewHistory() {
-  var s = historyState, sm = syncMonitorState, last = 0, html;
+  var s = historyState, last = 0, html;
   var cur = s.state ? 'Current revision ' + s.state.revision + (s.state.published_at ? ' · last published ' + fmtDateTimeIST(s.state.published_at) : '') : '';
-  var pending = sm.errors.filter(function(x){return x.status==='pending';}).length;
-  var failedDevices = sm.devices.filter(function(x){return String(x.last_error == null ? '' : x.last_error).trim().length > 0;}).length;
-  html = '<div class="bus-page-head"><div><h2>History & Sync Monitoring</h2><p class="muted">Permanent record of every published place and route change. ' + esc(cur) + '</p></div>' +
-    '<button class="btn" data-act="history-refresh">↻ Refresh All</button></div>';
-  html += '<div class="card"><div class="bus-page-head"><div><h3>Device Sync Monitoring</h3><p class="muted">Sync health and failed changes reported by installed Bustime devices. This panel is visible only to the signed-in admin.</p></div>' +
-    '<select id="syncMonitorStatus" class="input"><option value="pending"' + (sm.status==='pending'?' selected':'') + '>Pending errors</option><option value="all"' + (sm.status==='all'?' selected':'') + '>All errors</option><option value="resolved"' + (sm.status==='resolved'?' selected':'') + '>Resolved</option><option value="superseded"' + (sm.status==='superseded'?' selected':'') + '>Superseded</option></select>' +
-    '<button class="btn" data-act="sync-monitor-refresh">Refresh Monitor</button></div>';
-  html += '<div class="grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:12px 0">' +
-    '<div class="card"><b>' + sm.devices.length + '</b><div class="muted">Known devices</div></div>' +
-    '<div class="card"><b>' + pending + '</b><div class="muted">Pending errors</div></div>' +
-    '<div class="card"><b>' + failedDevices + '</b><div class="muted">Devices with errors</div></div>' +
-    '<div class="card"><b>' + (sm.state ? esc(sm.state.revision) : '—') + '</b><div class="muted">Server revision</div></div></div>';
-  if (sm.error) html += '<p class="alert err">Could not load Sync Monitoring: ' + esc(sm.error) + '</p>';
-  if (sm.loading) html += '<p class="muted">Loading device sync information…</p>';
-  html += '<h4>Devices</h4><div class="tablewrap"><table><thead><tr><th>Device</th><th>App</th><th>Last Sync Revision</th><th>Last Seen</th><th>Last Error</th></tr></thead><tbody>' +
-    (sm.devices.map(function(d){return '<tr><td><b>' + esc(String(d.device_id||'').slice(0,8)) + '</b><div class="route-subline">' + esc(d.device_id||'') + '</div></td><td>' + esc(d.app_version||'—') + '</td><td>' + esc(d.last_success_revision||0) + '</td><td>' + esc(d.last_seen_at ? fmtDateTimeIST(d.last_seen_at) : '—') + '</td><td>' + esc(d.last_error||'—') + '</td></tr>';}).join('') ||
-      '<tr><td colspan="5" class="empty">No device sync reports received yet.</td></tr>') + '</tbody></table></div>';
-  html += '<h4>Failed Change Records</h4><div class="tablewrap"><table><thead><tr><th>Status</th><th>Device</th><th>Revision</th><th>Record</th><th>Error</th><th>Attempts</th><th>Next Retry</th><th>Action</th></tr></thead><tbody>' +
-    (sm.errors.map(function(x){var retry=x.status==='pending'?'<button class="btn sm" data-act="sync-error-retry" data-device="' + esc(x.device_id) + '" data-revision="' + Number(x.revision) + '" data-type="' + esc(x.entity_type) + '" data-id="' + esc(x.entity_id) + '">Retry now</button>':'—';return '<tr><td><span class="badge gray">' + esc(x.status) + '</span></td><td>' + esc(String(x.device_id||'').slice(0,8)) + '</td><td>' + esc(x.revision) + '</td><td>' + esc(x.entity_type + ' · ' + x.entity_id) + '</td><td>' + esc(x.error_code + ': ' + (x.error_message||'')) + '</td><td>' + esc(x.attempts) + '</td><td>' + esc(x.next_retry_at ? fmtDateTimeIST(x.next_retry_at) : '—') + '</td><td>' + retry + '</td></tr>';}).join('') ||
-      '<tr><td colspan="8" class="empty">' + (sm.loading?'Loading…':'No matching sync errors.') + '</td></tr>') + '</tbody></table></div></div>';
+  html = '<div class="bus-page-head"><div><h2>History</h2><p class="muted">Permanent record of every published place and route change. ' + esc(cur) + '</p></div>' +
+    '<button class="btn" data-act="history-refresh">↻ Refresh</button></div>';
   if (s.error) html += '<div class="card"><p class="muted">Could not load history: ' + esc(s.error) + '</p></div>';
   html += '<div class="card"><h3>Filter History</h3><div class="form-grid">' +
     '<label>Action<select id="historyFilterOperation" class="input"><option value="">All actions</option><option value="upsert"' + (s.filters.filter_operation==='upsert'?' selected':'') + '>Add / Update</option><option value="delete"' + (s.filters.filter_operation==='delete'?' selected':'') + '>Delete</option></select></label>' +
@@ -1545,7 +1527,7 @@ function render() {
     places:viewPlaces, routes:viewRoutes,
     busRequests:viewBusRequests, busDirectory:function(){return viewCommunity('busDirectory');},
     addBus:function(){return viewCommunity('bus');},
-    corrections:function(){return viewCommunity('corrections');}, feedbackReview:function(){return viewCommunity('feedback');}, review:viewReview, content:viewContentSettings, advertisement:viewAdvertisement, settings:viewSettings, history:viewHistory, recycleBin:viewRecycleBin };
+    corrections:function(){return viewCommunity('corrections');}, feedbackReview:function(){return viewCommunity('feedback');}, review:viewReview, content:viewContentSettings, advertisement:viewAdvertisement, settings:viewSettings, history:viewHistory, errors:viewSyncErrors, recycleBin:viewRecycleBin };
   if (dataTabs.indexOf(tab) >= 0 && !data) {
     v.innerHTML = '<div class="card"><h2>' + (dataLoadError ? 'Could not load route data' : 'Loading route data…') + '</h2><p class="muted">' + esc(dataLoadError || 'Fetching the current bus routes and places from GitHub.') + '</p>' + (dataLoadError ? '<button class="btn primary" data-act="data-retry">Retry loading</button> ' : '') + '<button class="btn" data-act="tab" data-t="settings">Open Settings</button></div>';
   } else {
@@ -1574,6 +1556,30 @@ function refreshWorkspaceNav() {
   host.innerHTML = items.length ? workspaceTabs(items,active) : '';
   host.style.display = items.length ? 'flex' : 'none';
 }
+function viewSyncErrors() {
+  var sm = syncMonitorState;
+  var pending = sm.errors.filter(function(x){return x.status==='pending';}).length;
+  var failedDevices = sm.devices.filter(function(x){return String(x.last_error == null ? '' : x.last_error).trim().length > 0;}).length;
+  var html = '<div class="bus-page-head"><div><h2>Sync Errors</h2><p class="muted">Sync health and failed changes reported by installed Bustime devices. This panel is visible only to the signed-in admin.</p></div></div>';
+  html += '<div class="card"><div class="bus-page-head"><div><h3>Device Sync Monitoring</h3><p class="muted">Sync health and failed changes reported by installed Bustime devices. This panel is visible only to the signed-in admin.</p></div>' +
+    '<select id="syncMonitorStatus" class="input"><option value="pending"' + (sm.status==='pending'?' selected':'') + '>Pending errors</option><option value="all"' + (sm.status==='all'?' selected':'') + '>All errors</option><option value="resolved"' + (sm.status==='resolved'?' selected':'') + '>Resolved</option><option value="superseded"' + (sm.status==='superseded'?' selected':'') + '>Superseded</option></select>' +
+    '<button class="btn" data-act="sync-monitor-refresh">Refresh Monitor</button></div>';
+  html += '<div class="grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:12px 0">' +
+    '<div class="card"><b>' + sm.devices.length + '</b><div class="muted">Known devices</div></div>' +
+    '<div class="card"><b>' + pending + '</b><div class="muted">Pending errors</div></div>' +
+    '<div class="card"><b>' + failedDevices + '</b><div class="muted">Devices with errors</div></div>' +
+    '<div class="card"><b>' + (sm.state ? esc(sm.state.revision) : '—') + '</b><div class="muted">Server revision</div></div></div>';
+  if (sm.error) html += '<p class="alert err">Could not load Sync Monitoring: ' + esc(sm.error) + '</p>';
+  if (sm.loading) html += '<p class="muted">Loading device sync information…</p>';
+  html += '<h4>Devices</h4><div class="tablewrap"><table><thead><tr><th>Device</th><th>App</th><th>Last Sync Revision</th><th>Last Seen</th><th>Last Error</th></tr></thead><tbody>' +
+    (sm.devices.map(function(d){return '<tr><td><b>' + esc(String(d.device_id||'').slice(0,8)) + '</b><div class="route-subline">' + esc(d.device_id||'') + '</div></td><td>' + esc(d.app_version||'—') + '</td><td>' + esc(d.last_success_revision||0) + '</td><td>' + esc(d.last_seen_at ? fmtDateTimeIST(d.last_seen_at) : '—') + '</td><td>' + esc(d.last_error||'—') + '</td></tr>';}).join('') ||
+      '<tr><td colspan="5" class="empty">No device sync reports received yet.</td></tr>') + '</tbody></table></div>';
+  html += '<h4>Failed Change Records</h4><div class="tablewrap"><table><thead><tr><th>Status</th><th>Device</th><th>Revision</th><th>Record</th><th>Error</th><th>Attempts</th><th>Next Retry</th><th>Action</th></tr></thead><tbody>' +
+    (sm.errors.map(function(x){var retry=x.status==='pending'?'<button class="btn sm" data-act="sync-error-retry" data-device="' + esc(x.device_id) + '" data-revision="' + Number(x.revision) + '" data-type="' + esc(x.entity_type) + '" data-id="' + esc(x.entity_id) + '">Retry now</button>':'—';return '<tr><td><span class="badge gray">' + esc(x.status) + '</span></td><td>' + esc(String(x.device_id||'').slice(0,8)) + '</td><td>' + esc(x.revision) + '</td><td>' + esc(x.entity_type + ' · ' + x.entity_id) + '</td><td>' + esc(x.error_code + ': ' + (x.error_message||'')) + '</td><td>' + esc(x.attempts) + '</td><td>' + esc(x.next_retry_at ? fmtDateTimeIST(x.next_retry_at) : '—') + '</td><td>' + retry + '</td></tr>';}).join('') ||
+      '<tr><td colspan="8" class="empty">' + (sm.loading?'Loading…':'No matching sync errors.') + '</td></tr>') + '</tbody></table></div></div>';
+  return html;
+}
+
 function viewDashboard() {
   data = data || {};
   data.places = Array.isArray(data.places) ? data.places : [];
@@ -1594,7 +1600,7 @@ function viewDashboard() {
     '<p>' + (mdmStaleWarning ? '<span class="badge amber">Sync warning</span> ' + esc(mdmStaleWarning) : dirty ? '<span class="badge amber">Unpublished changes</span> Changes are waiting to be published.' : '<span class="badge green">Published</span> No local changes are waiting to be published.') + '</p>' + reportHtml(v) + '</div>' +
     '<div class="card"><h2>Quick Actions</h2><div class="toolbar" style="margin:12px 0 0">' +
     '<button class="btn primary" data-act="tab" data-t="routes">Manage Routes</button><button class="btn" data-act="tab" data-t="places">Manage Places</button>' +
-    '<button class="btn" data-act="tab" data-t="review">Open Review Center (' + pendingReviews + ')</button><button class="btn" data-act="tab" data-t="history">View History &amp; Sync</button>' +
+    '<button class="btn" data-act="tab" data-t="review">Open Review Center (' + pendingReviews + ')</button><button class="btn" data-act="tab" data-t="history">View History</button><button class="btn" data-act="tab" data-t="errors">View Sync Errors</button>' +
     '</div><p class="muted">Routine data changes are published through Web Admin. They do not require a new Android APK.</p></div>';
 }
 function stat(n, label) { return '<div class="stat"><b>' + n + '</b><span>' + esc(label) + '</span></div>'; }
@@ -2904,7 +2910,7 @@ document.addEventListener('click', async function (e) {
       await loadRecycleBin(); tab = 'recycleBin'; render(); toast('Recovery copy permanently deleted.');
     }
     else if (act === 'analytics-refresh') { loadAnalytics(); }
-    else if (act === 'history-refresh') { loadHistory(true); loadSyncMonitor(syncMonitorState.status); }
+    else if (act === 'history-refresh') { loadHistory(true); }
     else if (act === 'history-more') { loadHistory(false); }
     else if (act === 'sync-monitor-refresh') { var smStatus = document.getElementById('syncMonitorStatus'); await loadSyncMonitor(smStatus ? smStatus.value : 'pending'); }
     else if (act === 'sync-error-retry') { await scheduleSyncRetry(b.getAttribute('data-device'), b.getAttribute('data-revision'), b.getAttribute('data-type'), b.getAttribute('data-id')); }
@@ -2920,7 +2926,8 @@ document.addEventListener('click', async function (e) {
         render();
       }
       if (tab === 'analytics') { loadAnalytics(); }
-      if (tab === 'history' && sbToken) { loadHistory(true); loadSyncMonitor('pending'); }
+      if (tab === 'history' && sbToken) { loadHistory(true); }
+      if (tab === 'errors' && sbToken) { loadSyncMonitor('pending'); }
    if (tab === 'advertisement') { loadAdConfig().then(function(){render();}).catch(function(err){toast('Advertisement settings: '+err.message);}); }
       if (tab === 'content' || tab === 'settings') { loadContentSettings().then(function(){render();}).catch(function(err){toast('App settings: '+err.message);}); }
       if (['review','busRequests','addBus','corrections','feedbackReview'].indexOf(tab) >= 0 && sbToken) { try { await Promise.all([loadSubs(), loadCommunity()]); } catch (e) { subsError = e.message; } render(); }
