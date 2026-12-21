@@ -64,7 +64,7 @@ Deno.serve(async (req: Request) => {
     const managed = await manageRes.json();
     const messages: Record<string, string> = {
       clear: "Error moved to Recycle Bin.", "clear-all": "All current errors moved to Recycle Bin.",
-      delete: "Error permanently deleted.", "delete-all": "All current and recycled errors permanently deleted.",
+      delete: "Error permanently deleted.", "delete-all": "All matching active errors permanently deleted.",
       restore: "Error restored to the active list.", purge: "Recycled error permanently deleted."
     };
     return reply({ ok: true, affected: managed.affected || 0, message: messages[action] });
