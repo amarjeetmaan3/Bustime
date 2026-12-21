@@ -30,6 +30,41 @@ Deno.serve(async (req: Request) => {
 
   const h = { apikey: service, Authorization: "Bearer " + service, "Cache-Control": "no-store" };
 
+  // Owner-only error recycle actions. The database RPC keeps move/restore/delete atomic.
+  if (body.action === "sync-error-manage") {
+    const action = String(body.manage_action || "");
+    const allowed = ["clear", "clear-all", "delete", "delete-all", "restore", "purge"];
+    if (!allowed.includes(action)) return reply({ error: "invalid_sync_error_action" }, 400);
+    const params: Record<string, unknown> = { p_action: action };
+    if (action === "clear" || action === "delete") {
+      const deviceId = String(body.device_id || "");
+      const revision = Number(body.revision);
+      const entityType = String(body.entity_type || "");
+      const entityId = String(body.entity_id || "");
+      if (!/^[0-9a-f-]{36}$/i.test(deviceId) || !Number.isSafeInteger(revision) || revision < 1 ||
+          !["place", "route"].includes(entityType) || !entityId || entityId.length > 180) {
+        return reply({ error: "invalid_sync_error_target" }, 400);
+      }
+      Object.assign(params, { p_device_id: deviceId, p_revision: revision, p_entity_type: entityType, p_entity_id: entityId });
+    }
+    if (action === "restore" || action === "purge") {
+      const binId = Number(body.bin_id);
+      if (!Number.isSafeInteger(binId) || binId < 1) return reply({ error: "invalid_sync_error_bin_id" }, 400);
+      params.p_bin_id = binId;
+    }
+    const manageRes = await fetch(url + "/rest/v1/rpc/manage_sync_error_recycle", {
+      method: "POST", headers: { ...h, "Content-Type": "application/json" }, body: JSON.stringify(params)
+    });
+    if (!manageRes.ok) return reply({ error: "sync_error_manage_failed" }, 502);
+    const managed = await manageRes.json();
+    const messages: Record<string, string> = {
+      clear: "Error moved to Recycle Bin.", "clear-all": "All current errors moved to Recycle Bin.",
+      delete: "Error permanently deleted.", "delete-all": "All current and recycled errors permanently deleted.",
+      restore: "Error restored to the active list.", purge: "Recycled error permanently deleted."
+    };
+    return reply({ ok: true, affected: managed.affected || 0, message: messages[action] });
+  }
+
   // Device sync diagnostics are visible only to the authenticated owner.
   if (body.action === "sync-monitor") {
     const status = String(body.status || "pending");
@@ -53,6 +88,7 @@ Deno.serve(async (req: Request) => {
       ok: true,
       devices: await deviceRes.json(),
       errors: await errorRes.json(),
+      recycle: await (async () => { const r = await fetch(url + "/rest/v1/sync_error_recycle_bin?select=id,snapshot,archived_at&order=archived_at.desc&limit=500", { headers: h }); return r.ok ? await r.json() : []; })(),
       state: stateRes.ok ? ((await stateRes.json())[0] ?? null) : null
     });
   }

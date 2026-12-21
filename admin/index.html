@@ -859,7 +859,7 @@ async function loadRecycleBin() {
   recycleBinItems = Array.isArray(result.items) ? result.items : [];
 }
 var historyState = { items: [], loading: false, error: '', hasMore: false, state: null, recycle: [], filters: { filter_operation:'', filter_entity_type:'', filter_source:'', filter_search:'', filter_from:'', filter_to:'' } };
-var syncMonitorState = { devices: [], errors: [], state: null, loading: false, error: '', status: 'pending' };
+var syncMonitorState = { devices: [], errors: [], recycle: [], state: null, loading: false, error: '', status: 'pending', showRecycle: false };
 async function loadHistory(reset) {
   if (!sbToken || historyState.loading) return;
   historyState.loading = true; historyState.error = '';
@@ -901,10 +901,21 @@ async function loadSyncMonitor(status) {
     if (!response.ok || !result.ok) throw new Error(result.error || ('HTTP ' + response.status));
     syncMonitorState.devices = result.devices || [];
     syncMonitorState.errors = result.errors || [];
+    syncMonitorState.recycle = result.recycle || [];
     syncMonitorState.state = result.state || null;
   } catch (e) { syncMonitorState.error = e.message; }
   syncMonitorState.loading = false;
   render();
+}
+async function manageSyncError(action, item) {
+  var response = await adminFetch(cfg.sbUrl.replace(/\\/+$/, '') + '/functions/v1/mdm-history', {
+    method: 'POST', headers: { apikey: cfg.sbKey, Authorization: 'Bearer ' + sbToken, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+    body: JSON.stringify(Object.assign({ action: 'sync-error-manage', manage_action: action }, item || {}))
+  });
+  var result = {}; try { result = await response.json(); } catch (_) {}
+  if (!response.ok || !result.ok) throw new Error(result.error || ('Sync error action failed (HTTP ' + response.status + ').'));
+  await loadSyncMonitor(syncMonitorState.status);
+  toast(result.message || 'Sync error list updated.');
 }
 async function scheduleSyncRetry(deviceId, revision, entityType, entityId) {
   var response = await adminFetch(cfg.sbUrl.replace(/\/+$/, '') + '/functions/v1/mdm-history', {
@@ -1561,22 +1572,24 @@ function viewSyncErrors() {
   var pending = sm.errors.filter(function(x){return x.status==='pending';}).length;
   var failedDevices = sm.devices.filter(function(x){return String(x.last_error == null ? '' : x.last_error).trim().length > 0;}).length;
   var html = '<div class="bus-page-head"><div><h2>Sync Errors</h2><p class="muted">Sync health and failed changes reported by installed Bustime devices. This panel is visible only to the signed-in admin.</p></div></div>';
+  html += '<div class="toolbar"><button class="btn" data-act="sync-error-clear-all">Clear All Errors</button><button class="btn danger" data-act="sync-error-delete-all">Delete All Errors</button><button class="btn" data-act="sync-error-bin-toggle">' + (sm.showRecycle ? 'Hide Recycle Bin' : 'Recycle Bin (' + sm.recycle.length + ')') + '</button></div>';
+  if (sm.showRecycle) {
+    html += '<div class="card"><h3>Sync Errors Recycle Bin</h3><p class="muted">Cleared errors are kept here until restored or permanently deleted.</p>';
+    html += '<div class="tablewrap"><table><thead><tr><th>Device</th><th>Revision</th><th>Record</th><th>Error</th><th>Cleared</th><th>Action</th></tr></thead><tbody>' +
+      (sm.recycle.map(function(x){var p=x.snapshot||{};return '<tr><td>' + esc(String(p.device_id||'').slice(0,8)) + '</td><td>' + esc(p.revision) + '</td><td>' + esc((p.entity_type||'') + ' · ' + (p.entity_id||'')) + '</td><td>' + esc((p.error_code||'') + ': ' + (p.error_message||'')) + '</td><td>' + esc(x.archived_at ? fmtDateTimeIST(x.archived_at) : '—') + '</td><td><button class="btn sm" data-act="sync-error-restore" data-bin-id="' + Number(x.id) + '">Restore</button> <button class="btn sm danger" data-act="sync-error-purge" data-bin-id="' + Number(x.id) + '">Delete permanently</button></td></tr>';}).join('') ||
+      '<tr><td colspan="6" class="empty">Recycle Bin is empty.</td></tr>') + '</tbody></table></div></div>';
+  }
   html += '<div class="card"><div class="bus-page-head"><div><h3>Device Sync Monitoring</h3><p class="muted">Sync health and failed changes reported by installed Bustime devices. This panel is visible only to the signed-in admin.</p></div>' +
     '<select id="syncMonitorStatus" class="input"><option value="pending"' + (sm.status==='pending'?' selected':'') + '>Pending errors</option><option value="all"' + (sm.status==='all'?' selected':'') + '>All errors</option><option value="resolved"' + (sm.status==='resolved'?' selected':'') + '>Resolved</option><option value="superseded"' + (sm.status==='superseded'?' selected':'') + '>Superseded</option></select>' +
     '<button class="btn" data-act="sync-monitor-refresh">Refresh Monitor</button></div>';
   html += '<div class="grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:12px 0">' +
-    '<div class="card"><b>' + sm.devices.length + '</b><div class="muted">Known devices</div></div>' +
-    '<div class="card"><b>' + pending + '</b><div class="muted">Pending errors</div></div>' +
-    '<div class="card"><b>' + failedDevices + '</b><div class="muted">Devices with errors</div></div>' +
-    '<div class="card"><b>' + (sm.state ? esc(sm.state.revision) : '—') + '</b><div class="muted">Server revision</div></div></div>';
+    '<div class="card"><b>' + sm.devices.length + '</b><div class="muted">Known devices</div></div><div class="card"><b>' + pending + '</b><div class="muted">Pending errors</div></div><div class="card"><b>' + failedDevices + '</b><div class="muted">Devices with errors</div></div><div class="card"><b>' + (sm.state ? esc(sm.state.revision) : '—') + '</b><div class="muted">Server revision</div></div></div>';
   if (sm.error) html += '<p class="alert err">Could not load Sync Monitoring: ' + esc(sm.error) + '</p>';
   if (sm.loading) html += '<p class="muted">Loading device sync information…</p>';
   html += '<h4>Devices</h4><div class="tablewrap"><table><thead><tr><th>Device</th><th>App</th><th>Last Sync Revision</th><th>Last Seen</th><th>Last Error</th></tr></thead><tbody>' +
-    (sm.devices.map(function(d){return '<tr><td><b>' + esc(String(d.device_id||'').slice(0,8)) + '</b><div class="route-subline">' + esc(d.device_id||'') + '</div></td><td>' + esc(d.app_version||'—') + '</td><td>' + esc(d.last_success_revision||0) + '</td><td>' + esc(d.last_seen_at ? fmtDateTimeIST(d.last_seen_at) : '—') + '</td><td>' + esc(d.last_error||'—') + '</td></tr>';}).join('') ||
-      '<tr><td colspan="5" class="empty">No device sync reports received yet.</td></tr>') + '</tbody></table></div>';
+    (sm.devices.map(function(d){return '<tr><td><b>' + esc(String(d.device_id||'').slice(0,8)) + '</b><div class="route-subline">' + esc(d.device_id||'') + '</div></td><td>' + esc(d.app_version||'—') + '</td><td>' + esc(d.last_success_revision||0) + '</td><td>' + esc(d.last_seen_at ? fmtDateTimeIST(d.last_seen_at) : '—') + '</td><td>' + esc(d.last_error||'—') + '</td></tr>';}).join('') || '<tr><td colspan="5" class="empty">No device sync reports received yet.</td></tr>') + '</tbody></table></div>';
   html += '<h4>Failed Change Records</h4><div class="tablewrap"><table><thead><tr><th>Status</th><th>Device</th><th>Revision</th><th>Record</th><th>Error</th><th>Attempts</th><th>Next Retry</th><th>Action</th></tr></thead><tbody>' +
-    (sm.errors.map(function(x){var retry=x.status==='pending'?'<button class="btn sm" data-act="sync-error-retry" data-device="' + esc(x.device_id) + '" data-revision="' + Number(x.revision) + '" data-type="' + esc(x.entity_type) + '" data-id="' + esc(x.entity_id) + '">Retry now</button>':'—';return '<tr><td><span class="badge gray">' + esc(x.status) + '</span></td><td>' + esc(String(x.device_id||'').slice(0,8)) + '</td><td>' + esc(x.revision) + '</td><td>' + esc(x.entity_type + ' · ' + x.entity_id) + '</td><td>' + esc(x.error_code + ': ' + (x.error_message||'')) + '</td><td>' + esc(x.attempts) + '</td><td>' + esc(x.next_retry_at ? fmtDateTimeIST(x.next_retry_at) : '—') + '</td><td>' + retry + '</td></tr>';}).join('') ||
-      '<tr><td colspan="8" class="empty">' + (sm.loading?'Loading…':'No matching sync errors.') + '</td></tr>') + '</tbody></table></div></div>';
+    (sm.errors.map(function(x){var retry=x.status==='pending'?'<button class="btn sm" data-act="sync-error-retry" data-device="' + esc(x.device_id) + '" data-revision="' + Number(x.revision) + '" data-type="' + esc(x.entity_type) + '" data-id="' + esc(x.entity_id) + '">Retry now</button>':'';return '<tr><td><span class="badge gray">' + esc(x.status) + '</span></td><td>' + esc(String(x.device_id||'').slice(0,8)) + '</td><td>' + esc(x.revision) + '</td><td>' + esc(x.entity_type + ' · ' + x.entity_id) + '</td><td>' + esc(x.error_code + ': ' + (x.error_message||'')) + '</td><td>' + esc(x.attempts) + '</td><td>' + esc(x.next_retry_at ? fmtDateTimeIST(x.next_retry_at) : '—') + '</td><td>' + retry + ' <button class="btn sm" data-act="sync-error-clear" data-device="' + esc(x.device_id) + '" data-revision="' + Number(x.revision) + '" data-type="' + esc(x.entity_type) + '" data-id="' + esc(x.entity_id) + '">Clear</button> <button class="btn sm danger" data-act="sync-error-delete" data-device="' + esc(x.device_id) + '" data-revision="' + Number(x.revision) + '" data-type="' + esc(x.entity_type) + '" data-id="' + esc(x.entity_id) + '">Delete</button></td></tr>';}).join('') || '<tr><td colspan="8" class="empty">' + (sm.loading?'Loading…':'No matching sync errors.') + '</td></tr>') + '</tbody></table></div></div>';
   return html;
 }
 
@@ -2914,6 +2927,13 @@ document.addEventListener('click', async function (e) {
     else if (act === 'history-more') { loadHistory(false); }
     else if (act === 'sync-monitor-refresh') { var smStatus = document.getElementById('syncMonitorStatus'); await loadSyncMonitor(smStatus ? smStatus.value : 'pending'); }
     else if (act === 'sync-error-retry') { await scheduleSyncRetry(b.getAttribute('data-device'), b.getAttribute('data-revision'), b.getAttribute('data-type'), b.getAttribute('data-id')); }
+    else if (act === 'sync-error-bin-toggle') { syncMonitorState.showRecycle = !syncMonitorState.showRecycle; render(); }
+    else if (act === 'sync-error-clear') { if(!confirm('Move this error to the Sync Errors Recycle Bin?')) return; await manageSyncError('clear', {device_id:b.getAttribute('data-device'),revision:Number(b.getAttribute('data-revision')),entity_type:b.getAttribute('data-type'),entity_id:b.getAttribute('data-id')}); }
+    else if (act === 'sync-error-delete') { if(!confirm('Permanently delete this sync error? This cannot be undone.')) return; await manageSyncError('delete', {device_id:b.getAttribute('data-device'),revision:Number(b.getAttribute('data-revision')),entity_type:b.getAttribute('data-type'),entity_id:b.getAttribute('data-id')}); }
+    else if (act === 'sync-error-clear-all') { if(!confirm('Move ALL current sync errors to the Recycle Bin?')) return; await manageSyncError('clear-all'); }
+    else if (act === 'sync-error-delete-all') { if(!confirm('Permanently delete ALL current and recycled sync errors? This cannot be undone.')) return; await manageSyncError('delete-all'); }
+    else if (act === 'sync-error-restore') { await manageSyncError('restore', {bin_id:Number(b.getAttribute('data-bin-id'))}); }
+    else if (act === 'sync-error-purge') { if(!confirm('Permanently delete this recycled sync error? This cannot be undone.')) return; await manageSyncError('purge', {bin_id:Number(b.getAttribute('data-bin-id'))}); }
     else if (act === 'history-filter-apply') { historyState.filters = { filter_operation: ($('#historyFilterOperation')||{}).value||'', filter_entity_type: ($('#historyFilterType')||{}).value||'', filter_source: ($('#historyFilterSource')||{}).value||'', filter_search: ($('#historyFilterSearch')||{}).value||'', filter_from: ($('#historyFilterFrom')||{}).value||'', filter_to: ($('#historyFilterTo')||{}).value||'' }; await loadHistory(true); }
     else if (act === 'history-filter-clear') { historyState.filters = { filter_operation:'', filter_entity_type:'', filter_source:'', filter_search:'', filter_from:'', filter_to:'' }; await loadHistory(true); }
     else if (act === 'tab') {
