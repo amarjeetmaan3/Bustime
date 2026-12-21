@@ -16,7 +16,8 @@ create or replace function public.manage_sync_error_recycle(
   p_revision bigint default null,
   p_entity_type text default null,
   p_entity_id text default null,
-  p_bin_id bigint default null
+  p_bin_id bigint default null,
+  p_status text default 'all'
 )
 returns jsonb
 language plpgsql
@@ -37,19 +38,20 @@ begin
     delete from public.sync_error_logs where device_id=p_device_id and revision=p_revision and entity_type=p_entity_type and entity_id=p_entity_id;
     v_count := 1;
   elsif p_action = 'clear-all' then
+    if p_status not in ('pending', 'resolved', 'superseded', 'all') then raise exception 'invalid_sync_status'; end if;
     insert into public.sync_error_recycle_bin(snapshot)
-      select to_jsonb(e) from public.sync_error_logs e;
+      select to_jsonb(e) from public.sync_error_logs e where p_status = 'all' or e.status = p_status;
     get diagnostics v_count = row_count;
-    delete from public.sync_error_logs;
+    delete from public.sync_error_logs where p_status = 'all' or status = p_status;
   elsif p_action = 'delete' then
     delete from public.sync_error_logs
     where device_id=p_device_id and revision=p_revision and entity_type=p_entity_type and entity_id=p_entity_id;
     get diagnostics v_count = row_count;
     if v_count = 0 then raise exception 'sync_error_not_found'; end if;
   elsif p_action = 'delete-all' then
-    delete from public.sync_error_logs;
+    if p_status not in ('pending', 'resolved', 'superseded', 'all') then raise exception 'invalid_sync_status'; end if;
+    delete from public.sync_error_logs where p_status = 'all' or status = p_status;
     get diagnostics v_count = row_count;
-    delete from public.sync_error_recycle_bin;
   elsif p_action = 'restore' then
     select snapshot into v_snapshot from public.sync_error_recycle_bin where id=p_bin_id for update;
     if not found then raise exception 'sync_error_recycle_item_not_found'; end if;
@@ -80,5 +82,5 @@ begin
   return jsonb_build_object('ok',true,'affected',v_count);
 end;
 $$;
-revoke all on function public.manage_sync_error_recycle(text,uuid,bigint,text,text,bigint) from public, anon, authenticated;
-grant execute on function public.manage_sync_error_recycle(text,uuid,bigint,text,text,bigint) to service_role;
+revoke all on function public.manage_sync_error_recycle(text,uuid,bigint,text,text,bigint,text) from public, anon, authenticated;
+grant execute on function public.manage_sync_error_recycle(text,uuid,bigint,text,text,bigint,text) to service_role;
