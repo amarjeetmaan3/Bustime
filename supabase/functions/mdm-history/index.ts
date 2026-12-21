@@ -36,6 +36,11 @@ Deno.serve(async (req: Request) => {
     const allowed = ["clear", "clear-all", "delete", "delete-all", "restore", "purge"];
     if (!allowed.includes(action)) return reply({ error: "invalid_sync_error_action" }, 400);
     const params: Record<string, unknown> = { p_action: action };
+    if (action === "clear-all" || action === "delete-all") {
+      const status = String(body.status || "all");
+      if (!["pending", "resolved", "superseded", "all"].includes(status)) return reply({ error: "invalid_sync_status" }, 400);
+      params.p_status = status;
+    }
     if (action === "clear" || action === "delete") {
       const deviceId = String(body.device_id || "");
       const revision = Number(body.revision);
