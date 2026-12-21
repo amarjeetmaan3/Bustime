@@ -298,6 +298,36 @@ class BusAdapter(private val onClick: (BusItem) -> Unit) : RecyclerView.Adapter<
                     }
                 }
                 track.addView(line)
+
+                // Direction arrows (left to right) on the line, evenly spaced: 1 at the quarter point
+                // (centre of the right half of this column), 1 at the middle (right edge of this column)
+                // and 1 at the three-quarter point (centre of the left half of the next column).
+                fun arrow(gravity: Int) = TextView(container.context).apply {
+                    text = "\u203A"
+                    setTextColor(muted)
+                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16f)
+                    typeface = Typeface.create("sans-serif", Typeface.BOLD)
+                    includeFontPadding = false
+                    this.gravity = Gravity.CENTER
+                    layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, gravity
+                    )
+                }
+                fun half(vararg gravities: Int) = FrameLayout(container.context).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                    gravities.forEach { addView(arrow(it)) }
+                }
+                val arrows = LinearLayout(container.context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    addView(if (index > 0) half(Gravity.CENTER) else half())
+                    addView(
+                        if (index < stops.lastIndex) half(Gravity.CENTER, Gravity.END or Gravity.CENTER_VERTICAL) else half()
+                    )
+                }
+                track.addView(arrows)
             }
             val dot = View(container.context).apply {
                 val shape = GradientDrawable().apply {
@@ -322,20 +352,30 @@ class BusAdapter(private val onClick: (BusItem) -> Unit) : RecyclerView.Adapter<
                 textAlignment = View.TEXT_ALIGNMENT_CENTER
                 maxLines = 2
                 setTextColor(if (stop.isUserStop) userText else secondary)
-                textSize = 12f
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, if (LanguageHelper.current() == "en") 14f else 15f)
                 typeface = Typeface.create("sans-serif", if (stop.isUserStop) Typeface.BOLD else Typeface.NORMAL)
+                minHeight = dp(38)
                 layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(34)
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { topMargin = dp(2) }
             }
             column.addView(name)
 
+            val (timeDigits, timeSuffix) = TimeFormat.shortDisplayParts(stop.time)
+            val timeText = SpannableStringBuilder(timeDigits)
+            if (timeSuffix.isNotEmpty()) {
+                timeText.append(" ")
+                val suffixStart = timeText.length
+                timeText.append(timeSuffix)
+                timeText.setSpan(RelativeSizeSpan(10.5f / 17f), suffixStart, timeText.length, 0)
+            }
             val time = TextView(container.context).apply {
-                text = stop.time
+                text = timeText
+                maxLines = 1
                 gravity = Gravity.CENTER
                 textAlignment = View.TEXT_ALIGNMENT_CENTER
                 typeface = Typeface.create("monospace", Typeface.BOLD)
-                textSize = 18.5f
+                textSize = 17f
                 setTextColor(
                     when {
                         !stop.isUserStop -> amber
