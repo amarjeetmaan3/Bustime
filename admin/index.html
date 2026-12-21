@@ -908,7 +908,7 @@ async function loadSyncMonitor(status) {
   render();
 }
 async function manageSyncError(action, item) {
-  var response = await adminFetch(cfg.sbUrl.replace(/\/+$/, '') + '/functions/v1/mdm-history', {
+  var response = await adminFetch(cfg.sbUrl.replace(/\\/+$/, '') + '/functions/v1/mdm-history', {
     method: 'POST', headers: { apikey: cfg.sbKey, Authorization: 'Bearer ' + sbToken, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
     body: JSON.stringify(Object.assign({ action: 'sync-error-manage', manage_action: action }, item || {}))
   });

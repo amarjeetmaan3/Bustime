@@ -20,7 +20,7 @@ create or replace function public.manage_sync_error_recycle(
 )
 returns jsonb
 language plpgsql
-security definer
+security invoker
 set search_path = public
 as $$
 declare
