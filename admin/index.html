@@ -917,6 +917,34 @@ async function manageSyncError(action, item) {
   await loadSyncMonitor(syncMonitorState.status);
   toast(result.message || 'Sync error list updated.');
 }
+async function manageSyncDeviceErrors(action, deviceId) {
+  var listResponse = await adminFetch(cfg.sbUrl.replace(/\/+$/, '') + '/functions/v1/mdm-history', {
+    method: 'POST', headers: { apikey: cfg.sbKey, Authorization: 'Bearer ' + sbToken, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+    body: JSON.stringify({ action: 'sync-monitor', status: 'all' })
+  });
+  var monitor = {}; try { monitor = await listResponse.json(); } catch (_) {}
+  if (!listResponse.ok || !monitor.ok) throw new Error(monitor.error || ('Could not load this device\'s error records (HTTP ' + listResponse.status + ').'));
+  var rows = (Array.isArray(monitor.errors) ? monitor.errors : []).filter(function(x){ return x.device_id === deviceId; });
+  if (!rows.length) {
+    await loadSyncMonitor(syncMonitorState.status);
+    toast('No saved error records found for this device. Device registration was not changed.');
+    return;
+  }
+  for (var i = 0; i < rows.length; i++) {
+    var x = rows[i];
+    var response = await adminFetch(cfg.sbUrl.replace(/\/+$/, '') + '/functions/v1/mdm-history', {
+      method: 'POST', headers: { apikey: cfg.sbKey, Authorization: 'Bearer ' + sbToken, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      body: JSON.stringify({ action: 'sync-error-manage', manage_action: action, device_id: x.device_id, revision: Number(x.revision), entity_type: x.entity_type, entity_id: x.entity_id })
+    });
+    var result = {}; try { result = await response.json(); } catch (_) {}
+    if (!response.ok || !result.ok) {
+      await loadSyncMonitor(syncMonitorState.status);
+      throw new Error(result.error || ('Could not manage all error records (HTTP ' + response.status + ').'));
+    }
+  }
+  await loadSyncMonitor(syncMonitorState.status);
+  toast(action === 'clear' ? rows.length + ' error record(s) moved to Recycle Bin. Device registration was kept.' : rows.length + ' error record(s) permanently deleted. Device registration was kept.');
+}
 async function scheduleSyncRetry(deviceId, revision, entityType, entityId) {
   var response = await adminFetch(cfg.sbUrl.replace(/\/+$/, '') + '/functions/v1/mdm-history', {
     method: 'POST', headers: { apikey: cfg.sbKey, Authorization: 'Bearer ' + sbToken, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
@@ -1586,8 +1614,8 @@ function viewSyncErrors() {
     '<div class="card"><b>' + sm.devices.length + '</b><div class="muted">Known devices</div></div><div class="card"><b>' + pending + '</b><div class="muted">Pending errors</div></div><div class="card"><b>' + failedDevices + '</b><div class="muted">Devices with errors</div></div><div class="card"><b>' + (sm.state ? esc(sm.state.revision) : '—') + '</b><div class="muted">Server revision</div></div></div>';
   if (sm.error) html += '<p class="alert err">Could not load Sync Monitoring: ' + esc(sm.error) + '</p>';
   if (sm.loading) html += '<p class="muted">Loading device sync information…</p>';
-  html += '<h4>Devices</h4><div class="tablewrap"><table><thead><tr><th>Device</th><th>App</th><th>Last Sync Revision</th><th>Last Seen</th><th>Last Error</th></tr></thead><tbody>' +
-    (sm.devices.map(function(d){return '<tr><td><b>' + esc(String(d.device_id||'').slice(0,8)) + '</b><div class="route-subline">' + esc(d.device_id||'') + '</div></td><td>' + esc(d.app_version||'—') + '</td><td>' + esc(d.last_success_revision||0) + '</td><td>' + esc(d.last_seen_at ? fmtDateTimeIST(d.last_seen_at) : '—') + '</td><td>' + esc(d.last_error||'—') + '</td></tr>';}).join('') || '<tr><td colspan="5" class="empty">No device sync reports received yet.</td></tr>') + '</tbody></table></div>';
+  html += '<h4>Devices</h4><div class="tablewrap"><table><thead><tr><th>Device</th><th>App</th><th>Last Sync Revision</th><th>Last Seen</th><th>Last Error</th><th>Action</th></tr></thead><tbody>' +
+    (sm.devices.map(function(d){var hasError=String(d.last_error||'').trim().length>0;var deviceId=esc(d.device_id||'');var actions=hasError?'<button class="btn sm" data-act="sync-device-error-clear" data-device="'+deviceId+'">Clear</button> <button class="btn sm danger" data-act="sync-device-error-delete" data-device="'+deviceId+'">Delete</button>':'—';return '<tr><td><b>' + esc(String(d.device_id||'').slice(0,8)) + '</b><div class="route-subline">' + deviceId + '</div></td><td>' + esc(d.app_version||'—') + '</td><td>' + esc(d.last_success_revision||0) + '</td><td>' + esc(d.last_seen_at ? fmtDateTimeIST(d.last_seen_at) : '—') + '</td><td>' + esc(d.last_error||'—') + '</td><td class="actions">' + actions + '</td></tr>';}).join('') || '<tr><td colspan="6" class="empty">No device sync reports received yet.</td></tr>') + '</tbody></table></div>';
   html += '<h4>Failed Change Records</h4><div class="tablewrap"><table><thead><tr><th>Status</th><th>Device</th><th>Revision</th><th>Record</th><th>Error</th><th>Attempts</th><th>Next Retry</th><th>Action</th></tr></thead><tbody>' +
     (sm.errors.map(function(x){var retry=x.status==='pending'?'<button class="btn sm" data-act="sync-error-retry" data-device="' + esc(x.device_id) + '" data-revision="' + Number(x.revision) + '" data-type="' + esc(x.entity_type) + '" data-id="' + esc(x.entity_id) + '">Retry now</button>':'';return '<tr><td><span class="badge gray">' + esc(x.status) + '</span></td><td>' + esc(String(x.device_id||'').slice(0,8)) + '</td><td>' + esc(x.revision) + '</td><td>' + esc(x.entity_type + ' · ' + x.entity_id) + '</td><td>' + esc(x.error_code + ': ' + (x.error_message||'')) + '</td><td>' + esc(x.attempts) + '</td><td>' + esc(x.next_retry_at ? fmtDateTimeIST(x.next_retry_at) : '—') + '</td><td>' + retry + ' <button class="btn sm" data-act="sync-error-clear" data-device="' + esc(x.device_id) + '" data-revision="' + Number(x.revision) + '" data-type="' + esc(x.entity_type) + '" data-id="' + esc(x.entity_id) + '">Clear</button> <button class="btn sm danger" data-act="sync-error-delete" data-device="' + esc(x.device_id) + '" data-revision="' + Number(x.revision) + '" data-type="' + esc(x.entity_type) + '" data-id="' + esc(x.entity_id) + '">Delete</button></td></tr>';}).join('') || '<tr><td colspan="8" class="empty">' + (sm.loading?'Loading…':'No matching sync errors.') + '</td></tr>') + '</tbody></table></div></div>';
   return html;
@@ -2927,6 +2955,8 @@ document.addEventListener('click', async function (e) {
     else if (act === 'history-more') { loadHistory(false); }
     else if (act === 'sync-monitor-refresh') { var smStatus = document.getElementById('syncMonitorStatus'); await loadSyncMonitor(smStatus ? smStatus.value : 'pending'); }
     else if (act === 'sync-error-retry') { await scheduleSyncRetry(b.getAttribute('data-device'), b.getAttribute('data-revision'), b.getAttribute('data-type'), b.getAttribute('data-id')); }
+    else if (act === 'sync-device-error-clear') { var clearDeviceId=b.getAttribute('data-device'); if(!confirm('Move all saved error records for this device to the Sync Errors Recycle Bin? The device registration will remain.')) return; await manageSyncDeviceErrors('clear', clearDeviceId); }
+    else if (act === 'sync-device-error-delete') { var deleteDeviceId=b.getAttribute('data-device'); if(!confirm('Permanently delete all saved error records for this device? The device registration will remain.')) return; await manageSyncDeviceErrors('delete', deleteDeviceId); }
     else if (act === 'sync-error-bin-toggle') { syncMonitorState.showRecycle = !syncMonitorState.showRecycle; render(); }
     else if (act === 'sync-error-clear') { if(!confirm('Move this error to the Sync Errors Recycle Bin?')) return; await manageSyncError('clear', {device_id:b.getAttribute('data-device'),revision:Number(b.getAttribute('data-revision')),entity_type:b.getAttribute('data-type'),entity_id:b.getAttribute('data-id')}); }
     else if (act === 'sync-error-delete') { if(!confirm('Permanently delete this sync error? This cannot be undone.')) return; await manageSyncError('delete', {device_id:b.getAttribute('data-device'),revision:Number(b.getAttribute('data-revision')),entity_type:b.getAttribute('data-type'),entity_id:b.getAttribute('data-id')}); }
