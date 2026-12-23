@@ -33,13 +33,20 @@ class SearchActivity : AppCompatActivity() {
     // Accept only the first route tap until its detail screen has opened.
     private var routeNavigationPending = false
     private var routeDetailWasLaunched = false
+    // Each accepted tap gets a token; only the latest token may open a detail screen.
+    private var navToken = 0
+
+    private fun releaseRouteLock() {
+        routeNavigationPending = false
+        findViewById<View>(R.id.recyclerViewResults)?.alpha = 1f
+    }
 
     override fun onResume() {
         super.onResume()
         // Re-enable route selection only after returning from RouteDetailActivity.
         if (routeDetailWasLaunched) {
             routeDetailWasLaunched = false
-            routeNavigationPending = false
+            releaseRouteLock()
         }
     }
 
@@ -53,6 +60,7 @@ class SearchActivity : AppCompatActivity() {
             btn.animate().rotationBy(360f).setDuration(350).withEndAction { recreate() }.start()
         }
 
+        AdMobAdsManager.warmUp(this)
         val mode = intent.getStringExtra("MODE")
         if (mode == null) {
             finish()
@@ -69,6 +77,13 @@ class SearchActivity : AppCompatActivity() {
             // Ignore rapid/repeated taps while the first selected route is waiting to open.
             if (routeNavigationPending || isFinishing || isDestroyed) return@BusAdapter
             routeNavigationPending = true
+            val token = ++navToken
+            // Immediate visual feedback that the tap was accepted.
+            recycler.alpha = 0.55f
+            // Safety net: never leave the list locked if the open takes unusually long.
+            recycler.postDelayed({
+                if (!routeDetailWasLaunched && !isFinishing && !isDestroyed) releaseRouteLock()
+            }, 8000)
 
             val detailIntent = Intent(this, RouteDetailActivity::class.java)
                 .putExtra("ROUTE_ID", item.routeId)
@@ -77,7 +92,7 @@ class SearchActivity : AppCompatActivity() {
                 intent.getStringExtra("TO_ID")?.let { detailIntent.putExtra("SEARCH_TO_ID", it) }
             }
             AdMobAdsManager.maybeShowFullscreen(this) {
-                if (!isFinishing && !isDestroyed) {
+                if (token == navToken && !isFinishing && !isDestroyed) {
                     routeDetailWasLaunched = true
                     startActivity(detailIntent)
                 }

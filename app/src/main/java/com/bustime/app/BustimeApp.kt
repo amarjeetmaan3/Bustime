@@ -17,6 +17,8 @@ import androidx.core.view.updatePadding
 class BustimeApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        // Fetch ad settings in the background now so the first route tap never waits for the network.
+        com.bustime.app.ads.AdMobAdsManager.warmUp(this)
         if (Build.VERSION.SDK_INT >= 29) {
             registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
                 override fun onActivityPostCreated(activity: Activity, savedInstanceState: Bundle?) {

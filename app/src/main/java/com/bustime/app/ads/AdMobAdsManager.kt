@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -78,11 +79,25 @@ object AdMobAdsManager {
     private const val LIVE_INTERSTITIAL = "ca-app-pub-9324657457517005/4031994670"
     private const val LIVE_APP_OPEN = "ca-app-pub-9324657457517005/1629192619"
 
+    // Ad settings are cached so a route tap never waits on the network, and concurrent requests share one fetch.
+    private const val CONFIG_TTL_MS = 10 * 60 * 1000L
+    private const val CONFIG_FAIL_TTL_MS = 30 * 1000L
+    // A route tap must never wait longer than this for settings/consent/ad load before the route just opens.
+    private const val FULLSCREEN_MAX_WAIT_MS = 3000L
+    private const val PREPARE_WATCHDOG_MS = 20000L
+
     private val main = Handler(Looper.getMainLooper())
     private val lock = Any()
     private val waiting = mutableListOf<(Boolean) -> Unit>()
     @Volatile private var ready = false
     @Volatile private var preparing = false
+    private var prepareAttempt = 0
+    @Volatile private var cachedConfig: AdConfig? = null
+    @Volatile private var cachedAtMs = 0L
+    @Volatile private var cachedTtlMs = 0L
+    @Volatile private var lastFetchOk = false
+    private var configFetching = false
+    private val configWaiters = mutableListOf<(AdConfig) -> Unit>()
     private val mobileAdsStarted = AtomicBoolean(false)
 
     private fun isDebuggable(context: Context) =
@@ -102,7 +117,21 @@ object AdMobAdsManager {
             waiting.add(callback)
             if (preparing) return
             preparing = true
+            prepareAttempt++
         }
+        val attempt = prepareAttempt
+        // If consent/SDK preparation stalls, release everyone waiting (without ads) instead of hanging forever.
+        main.postDelayed({
+            var stuck: List<(Boolean) -> Unit> = emptyList()
+            synchronized(lock) {
+                if (preparing && attempt == prepareAttempt) {
+                    preparing = false
+                    stuck = waiting.toList()
+                    waiting.clear()
+                }
+            }
+            stuck.forEach { it(false) }
+        }, PREPARE_WATCHDOG_MS)
         fun finish(canRequest: Boolean) {
             if (canRequest && mobileAdsStarted.compareAndSet(false, true)) {
                 MobileAds.initialize(activity.applicationContext) {}
@@ -134,11 +163,37 @@ object AdMobAdsManager {
     }
 
     private fun refresh(context: Context, callback: (AdConfig) -> Unit) {
+        val cached = cachedConfig
+        if (cached != null && SystemClock.elapsedRealtime() - cachedAtMs < cachedTtlMs) {
+            main.post { callback(cached) }
+            return
+        }
+        val startFetch: Boolean
+        synchronized(lock) {
+            configWaiters.add(callback)
+            startFetch = !configFetching
+            if (startFetch) configFetching = true
+        }
+        if (!startFetch) return
         Thread {
+            lastFetchOk = false
             val config = fetchConfig()
-            main.post { callback(config) }
+            val ok = lastFetchOk
+            val waiters: List<(AdConfig) -> Unit>
+            synchronized(lock) {
+                cachedConfig = config
+                cachedAtMs = SystemClock.elapsedRealtime()
+                cachedTtlMs = if (ok) CONFIG_TTL_MS else CONFIG_FAIL_TTL_MS
+                waiters = configWaiters.toList()
+                configWaiters.clear()
+                configFetching = false
+            }
+            main.post { waiters.forEach { it(config) } }
         }.start()
     }
+
+    /** Loads the ad settings in the background so the first route tap does not wait for the network. */
+    fun warmUp(context: Context) = refresh(context) { }
 
     private fun fetchConfig(): AdConfig {
         return try {
@@ -151,6 +206,7 @@ object AdMobAdsManager {
             try {
                 if (connection.responseCode !in 200..299) return AdConfig()
                 val rows = org.json.JSONArray(connection.inputStream.bufferedReader().use { it.readText() })
+                lastFetchOk = true
                 val root = rows.optJSONObject(0)?.optJSONObject("config") ?: return AdConfig()
                 // Admin master switch: when OFF every AdMob format stays disabled (AdConfig() has all formats off).
                 if (!root.optBoolean("all_ads_enabled", true)) return AdConfig()
@@ -337,39 +393,49 @@ object AdMobAdsManager {
 
     /** Shows an interstitial only at the configured frequency; navigation always continues on failure. */
     fun maybeShowFullscreen(activity: Activity, onContinue: () -> Unit) {
+        var continued = false
+        var adShown = false
+        fun continueOnce() {
+            if (!continued) {
+                continued = true
+                if (!gone(activity)) onContinue()
+            }
+        }
+        // Never keep the tap waiting: if settings, consent or ad load is slow, open the route without an ad.
+        main.postDelayed({ if (!adShown) continueOnce() }, FULLSCREEN_MAX_WAIT_MS)
         refresh(activity) { config ->
+            if (continued) return@refresh
             val unit = unitOrTest(activity, config.interstitialUnitId, TEST_INTERSTITIAL)
             if (!config.fullscreenEnabled || !isInsideNightWindow(config) || unit == null || gone(activity)) {
-                onContinue()
+                continueOnce()
                 return@refresh
             }
             val prefs = activity.getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE)
             val count = prefs.getInt("admob_route_open_count", 0) + 1
             prefs.edit().putInt("admob_route_open_count", count).apply()
             if (count % config.fullscreenEvery != 0) {
-                onContinue()
+                continueOnce()
                 return@refresh
             }
-            var continued = false
-            fun continueOnce() {
-                if (!continued) {
-                    continued = true
-                    if (!gone(activity)) onContinue()
-                }
-            }
             prepare(activity) { canRequest ->
-                if (!canRequest || gone(activity)) {
+                if (!canRequest || continued || gone(activity)) {
                     continueOnce()
                     return@prepare
                 }
                 try {
                     InterstitialAd.load(activity, unit, AdRequest.Builder().build(), object : InterstitialAdLoadCallback() {
                         override fun onAdLoaded(ad: InterstitialAd) {
+                            // Too late (route already opened) or screen gone: do not show the ad any more.
+                            if (continued || gone(activity)) {
+                                continueOnce()
+                                return
+                            }
                             ad.fullScreenContentCallback = object : FullScreenContentCallback() {
                                 override fun onAdDismissedFullScreenContent() = continueOnce()
                                 override fun onAdFailedToShowFullScreenContent(error: AdError) = continueOnce()
                             }
-                            if (gone(activity)) continueOnce() else ad.show(activity)
+                            adShown = true
+                            ad.show(activity)
                         }
 
                         override fun onAdFailedToLoad(error: LoadAdError) = continueOnce()
