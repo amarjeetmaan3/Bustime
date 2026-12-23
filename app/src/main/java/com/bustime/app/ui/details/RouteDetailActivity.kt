@@ -85,15 +85,15 @@ class RouteDetailActivity : AppCompatActivity() {
             val serviceTitle = (route.serviceName ?: route.routeName)?.takeIf { it.isNotBlank() }
 
             // Top bar 2-line header: Bus Name + Endpoints
-            findViewById<TextView>(R.id.tvDetailBarTitle)?.text = serviceTitle ?: routeEndpoints
+            findViewById<TextView>(R.id.tvDetailBarTitle)?.text = routeEndpoints
             findViewById<TextView>(R.id.tvDetailBarSubtitle)?.apply {
-                text = routeEndpoints
+                text = serviceTitle
                 visibility = if (serviceTitle != null) View.VISIBLE else View.GONE
             }
 
             // Floating Hero Card Title & Optional Subtitle
-            findViewById<TextView>(R.id.tvRouteTitle).text = serviceTitle ?: routeEndpoints
-            setOptional(R.id.tvRouteService, if (serviceTitle != null) routeEndpoints else null)
+            findViewById<TextView>(R.id.tvRouteTitle).text = routeEndpoints
+            setOptional(R.id.tvRouteService, serviceTitle)
             setOptional(R.id.tvRouteInfo, route.info)
 
             val firstStopTime = stops.firstOrNull()?.time?.takeIf { it.isNotBlank() }

@@ -56,9 +56,8 @@ class BusFragment : Fragment(R.layout.fragment_bus) {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         repo = AppRepository.getInstance(requireContext())
-        view.findViewById<android.widget.FrameLayout>(R.id.homeMidAdSlot)?.let {
-            com.bustime.app.ads.AdMobAdsManager.attachBanner(requireActivity(), it, "home_mid")
-        }
+        // Home mid ad box is switched off for now (slot stays GONE). Re-enable by attaching a banner here.
+        view.findViewById<android.widget.FrameLayout>(R.id.homeMidAdSlot)?.visibility = View.GONE
 
         etFrom = view.findViewById(R.id.etFrom)
         etTo = view.findViewById(R.id.etTo)

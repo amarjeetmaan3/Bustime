@@ -62,6 +62,7 @@ class BusAdapter(private val onClick: (BusItem) -> Unit) : RecyclerView.Adapter<
     class RouteVH(view: View) : RecyclerView.ViewHolder(view) {
         val strip: LinearLayout = view.findViewById(R.id.routeStripContainer)
         val tvTitle: TextView = view.findViewById(R.id.tvBusTitle)
+        val tvService: TextView = view.findViewById(R.id.tvBusService)
         val tvExtra: TextView = view.findViewById(R.id.tvBusExtra)
         val btnCall: View = view.findViewById(R.id.btnBusCall)
         val footer: View = view.findViewById(R.id.busFooter)
@@ -125,6 +126,7 @@ class BusAdapter(private val onClick: (BusItem) -> Unit) : RecyclerView.Adapter<
 
         val routeHolder = holder as RouteVH
         routeHolder.tvTitle.text = item.title
+        bindOptionalText(routeHolder.tvService, item.routeSubtitle)
         bindOptionalText(routeHolder.tvExtra, item.extra)
         bindRouteStripVertical(routeHolder.strip, item.routeStripStops)
         bindGlow(routeHolder.glowBorder, item.glow, 20f)

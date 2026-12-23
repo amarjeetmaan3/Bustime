@@ -99,8 +99,8 @@ class SearchActivity : AppCompatActivity() {
 
                 items = results.map { result ->
                     val routeEndpoints = "${name(result.routeFromId)} → ${name(result.routeToId)}"
-                    val primaryTitle = result.serviceName?.takeIf { it.isNotBlank() } ?: routeEndpoints
-                    val subtitle = if (primaryTitle == routeEndpoints) null else routeEndpoints
+                    val primaryTitle = routeEndpoints
+                    val subtitle = result.serviceName?.takeIf { it.isNotBlank() }
                     val routeStops = stopsByRoute[result.routeId].orEmpty()
                     val selectedStops = listOfNotNull(
                         routeStops.firstOrNull { it.placeId == standId },
@@ -183,11 +183,9 @@ class SearchActivity : AppCompatActivity() {
 
                 items = results.map { result ->
                     val routeEndpoints = "${name(result.routeFromId)} → ${name(result.routeToId)}"
-                    val primaryTitle = result.serviceName?.takeIf { it.isNotBlank() } ?: routeEndpoints
-                    val footerInfo = listOfNotNull(
-                        routeEndpoints.takeIf { it != primaryTitle },
-                        result.info?.takeIf { it.isNotBlank() }
-                    ).joinToString(" • ").ifEmpty { null }
+                    val primaryTitle = routeEndpoints
+                    val serviceLabel = result.serviceName?.takeIf { it.isNotBlank() }
+                    val footerInfo = result.info?.takeIf { it.isNotBlank() }
                     val routeStops = stopsByRoute[result.routeId].orEmpty()
                     val selectedStops = listOfNotNull(
                         routeStops.firstOrNull { it.placeId == fromId },
@@ -211,6 +209,7 @@ class SearchActivity : AppCompatActivity() {
                         time = "--",
                         title = primaryTitle,
                         extra = footerInfo,
+                        routeSubtitle = serviceLabel,
                         contact = result.contact,
                         fromStopName = fromLabel,
                         toStopName = toLabel,
