@@ -30,6 +30,19 @@ import kotlinx.coroutines.launch
  */
 class SearchActivity : AppCompatActivity() {
 
+    // Accept only the first route tap until its detail screen has opened.
+    private var routeNavigationPending = false
+    private var routeDetailWasLaunched = false
+
+    override fun onResume() {
+        super.onResume()
+        // Re-enable route selection only after returning from RouteDetailActivity.
+        if (routeDetailWasLaunched) {
+            routeDetailWasLaunched = false
+            routeNavigationPending = false
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_search)
@@ -53,13 +66,22 @@ class SearchActivity : AppCompatActivity() {
         val recycler = findViewById<RecyclerView>(R.id.recyclerViewResults)
         recycler.layoutManager = LinearLayoutManager(this)
         val adapter = BusAdapter { item ->
+            // Ignore rapid/repeated taps while the first selected route is waiting to open.
+            if (routeNavigationPending || isFinishing || isDestroyed) return@BusAdapter
+            routeNavigationPending = true
+
             val detailIntent = Intent(this, RouteDetailActivity::class.java)
                 .putExtra("ROUTE_ID", item.routeId)
             if (mode == "route") {
                 intent.getStringExtra("FROM_ID")?.let { detailIntent.putExtra("SEARCH_FROM_ID", it) }
                 intent.getStringExtra("TO_ID")?.let { detailIntent.putExtra("SEARCH_TO_ID", it) }
             }
-            AdMobAdsManager.maybeShowFullscreen(this) { startActivity(detailIntent) }
+            AdMobAdsManager.maybeShowFullscreen(this) {
+                if (!isFinishing && !isDestroyed) {
+                    routeDetailWasLaunched = true
+                    startActivity(detailIntent)
+                }
+            }
         }
         recycler.adapter = adapter
 
