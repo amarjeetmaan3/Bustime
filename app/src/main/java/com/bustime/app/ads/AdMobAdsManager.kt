@@ -60,7 +60,10 @@ data class AdConfig(
     val bannerUnitId: String = "",
     val nativeUnitId: String = "",
     val interstitialUnitId: String = "",
-    val appOpenUnitId: String = ""
+    val appOpenUnitId: String = "",
+    val myEnabled: Boolean = false,
+    val myEveryOpen: Boolean = false,
+    val myMaxPerDay: Int = 1
 )
 
 /** Google AdMob ads with the Google UMP consent flow. CustomPopupManager (own campaigns) is untouched. */
@@ -211,6 +214,7 @@ object AdMobAdsManager {
                 // Admin master switch: when OFF every AdMob format stays disabled (AdConfig() has all formats off).
                 if (!root.optBoolean("all_ads_enabled", true)) return AdConfig()
                 val cfg = root.optJSONObject("admob") ?: root.optJSONObject("startio") ?: JSONObject()
+                val myCfg = root.optJSONObject("my") ?: JSONObject()
                 AdConfig(
                     bannerEnabled = cfg.optBoolean("banner_enabled", false),
                     mainBannerEnabled = cfg.optBoolean("main_banner_enabled", false),
@@ -228,7 +232,10 @@ object AdMobAdsManager {
                     bannerUnitId = cfg.optString("banner_unit_id").trim().ifBlank { LIVE_BANNER },
                     nativeUnitId = cfg.optString("native_unit_id").trim().ifBlank { LIVE_NATIVE },
                     interstitialUnitId = cfg.optString("interstitial_unit_id").trim().ifBlank { LIVE_INTERSTITIAL },
-                    appOpenUnitId = cfg.optString("app_open_unit_id").trim().ifBlank { LIVE_APP_OPEN }
+                    appOpenUnitId = cfg.optString("app_open_unit_id").trim().ifBlank { LIVE_APP_OPEN },
+                    myEnabled = myCfg.optBoolean("enabled", false),
+                    myEveryOpen = myCfg.optBoolean("every_open", false),
+                    myMaxPerDay = myCfg.optInt("max_per_day", 1).coerceIn(1, 50)
                 )
             } finally {
                 connection.disconnect()
@@ -257,6 +264,12 @@ object AdMobAdsManager {
         if (gone(activity)) return
         refresh(activity) { config ->
             if (gone(activity)) return@refresh
+            // Owner override: when "Show on every app open" is enabled, bypass the first-3-opens delay,
+            // launch cycle slots, and daily cap (master switch, campaign enabled, and dates still apply).
+            if (config.myEnabled && config.myEveryOpen) {
+                onShowCustomPopup {}
+                return@refresh
+            }
             val cycle = config.launchCycleEvery.coerceIn(1, 20)
             val prefs = activity.getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE)
             val totalOpens = prefs.getInt("launch_total_opens", 0) + 1
@@ -270,11 +283,20 @@ object AdMobAdsManager {
             val slot = (previousSlot % cycle) + 1
             prefs.edit().putInt("launch_ads_cycle_count", slot).apply()
             if (slot < cycle) {
-                // The owner popup is shown at most once per calendar day; mark only after it actually opens.
                 val today = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
-                if (prefs.getString("custom_popup_last_day", "") != today) {
+                val savedDay = prefs.getString("custom_popup_last_day", "")
+                val shownToday = if (savedDay == today) {
+                    prefs.getInt("custom_popup_shown_count", 1)
+                } else {
+                    0
+                }
+                val maxPerDay = config.myMaxPerDay.coerceIn(1, 50)
+                if (shownToday < maxPerDay) {
                     onShowCustomPopup {
-                        prefs.edit().putString("custom_popup_last_day", today).apply()
+                        prefs.edit()
+                            .putString("custom_popup_last_day", today)
+                            .putInt("custom_popup_shown_count", shownToday + 1)
+                            .apply()
                     }
                 }
                 return@refresh
