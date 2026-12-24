@@ -8,6 +8,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -33,9 +34,10 @@ import java.util.Locale
 
 /** Fetches the remotely configured, non-fullscreen owner campaign poster. */
 object CustomPopupManager {
+    private const val TAG = "CustomPopupManager"
     private val main = Handler(Looper.getMainLooper())
 
-    fun showLocalSponsorshipAd(activity: Activity) {
+    fun showLocalSponsorshipAd(activity: Activity, onShown: (() -> Unit)? = null) {
         if (activity.isFinishing || activity.isDestroyed) return
         Thread {
             val config = try {
@@ -44,17 +46,27 @@ object CustomPopupManager {
                     connectTimeout = 7000
                     readTimeout = 7000
                     setRequestProperty("apikey", Constants.SUPABASE_ANON_KEY)
-                    setRequestProperty("Authorization", "Bearer " + Constants.SUPABASE_ANON_KEY)
+                    if (Constants.SUPABASE_ANON_KEY.startsWith("eyJ")) {
+                        setRequestProperty("Authorization", "Bearer " + Constants.SUPABASE_ANON_KEY)
+                    }
                     setRequestProperty("Accept", "application/json")
                 }
                 try {
-                    val raw = conn.inputStream.bufferedReader().use { it.readText() }
-                    val rows = org.json.JSONArray(raw)
-                    val root = if (rows.length() == 0) null else rows.getJSONObject(0).optJSONObject("config")
-                    // Admin master switch: when OFF the owner popup is not shown either.
-                    if (root == null || !root.optBoolean("all_ads_enabled", true)) null else root.optJSONObject("my")
+                    if (conn.responseCode !in 200..299) {
+                        Log.w(TAG, "ad_settings HTTP ${conn.responseCode}")
+                        null
+                    } else {
+                        val raw = conn.inputStream.bufferedReader().use { it.readText() }
+                        val rows = org.json.JSONArray(raw)
+                        val root = if (rows.length() == 0) null else rows.getJSONObject(0).optJSONObject("config")
+                        // Admin master switch: when OFF the owner popup is not shown either.
+                        if (root == null || !root.optBoolean("all_ads_enabled", true)) null else root.optJSONObject("my")
+                    }
                 } finally { conn.disconnect() }
-            } catch (_: Exception) { null }
+            } catch (e: Exception) {
+                Log.w(TAG, "ad_settings fetch failed: ${e.message}")
+                null
+            }
             if (config == null || !config.optBoolean("enabled", false)) return@Thread
             val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
             val start = config.optString("start_date")
@@ -63,11 +75,26 @@ object CustomPopupManager {
             val posterUrl = config.optString("poster_url")
             if (!posterUrl.startsWith("https://") && !posterUrl.startsWith("http://")) return@Thread
             val bitmap = try {
-                URL(posterUrl).openStream().use { BitmapFactory.decodeStream(it) }
-            } catch (_: Exception) { null } ?: return@Thread
+                val imgConn = (URL(posterUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 7000
+                    readTimeout = 10000
+                    instanceFollowRedirects = true
+                }
+                try {
+                    if (imgConn.responseCode in 200..299) {
+                        imgConn.inputStream.use { BitmapFactory.decodeStream(it) }
+                    } else {
+                        Log.w(TAG, "Poster download HTTP ${imgConn.responseCode}")
+                        null
+                    }
+                } finally { imgConn.disconnect() }
+            } catch (e: Exception) {
+                Log.w(TAG, "Poster download failed: ${e.message}")
+                null
+            } ?: return@Thread
             main.post {
                 if (activity.isFinishing || activity.isDestroyed) return@post
-                showDialog(activity, config, bitmap)
+                showDialog(activity, config, bitmap, onShown)
             }
         }.start()
     }
@@ -77,10 +104,13 @@ object CustomPopupManager {
             connectTimeout = 7000
             readTimeout = 7000
             setRequestProperty("apikey", Constants.SUPABASE_ANON_KEY)
-            setRequestProperty("Authorization", "Bearer " + Constants.SUPABASE_ANON_KEY)
+            if (Constants.SUPABASE_ANON_KEY.startsWith("eyJ")) {
+                setRequestProperty("Authorization", "Bearer " + Constants.SUPABASE_ANON_KEY)
+            }
             setRequestProperty("Accept", "application/json")
         }
         return try {
+            if (conn.responseCode !in 200..299) return null
             val raw = conn.inputStream.bufferedReader().use { it.readText() }
             val rows = org.json.JSONArray(raw)
             if (rows.length() == 0) null else rows.optJSONObject(0)
@@ -98,49 +128,115 @@ object CustomPopupManager {
             ?: fetchRows(base + "bus_operator_submissions?select=*&id=eq.$encodedId&status=eq.approved&limit=1")
     }
 
-    private fun showDialog(activity: Activity, config: JSONObject, bitmap: android.graphics.Bitmap) {
-        val dp = activity.resources.displayMetrics.density
+    private fun showDialog(activity: Activity, config: JSONObject, bitmap: android.graphics.Bitmap, onShown: (() -> Unit)?) {
+        val dm = activity.resources.displayMetrics
+        val dp = dm.density
         fun px(v: Int) = (v * dp).toInt()
+
+        // Fit the poster frame to the bitmap's exact aspect ratio so there are no empty gaps
+        // and the close button / Sponsored badge always hug the actual photo corners.
+        val maxW = (dm.widthPixels * 0.88f).toInt()
+        val maxH = (dm.heightPixels * 0.68f).toInt()
+        val imgW = bitmap.width.coerceAtLeast(1).toFloat()
+        val imgH = bitmap.height.coerceAtLeast(1).toFloat()
+        val scale = minOf(maxW / imgW, maxH / imgH)
+        val posterW = (imgW * scale).toInt().coerceAtLeast(1)
+        val posterH = (imgH * scale).toInt().coerceAtLeast(1)
+        val cornerRadiusPx = px(16).toFloat()
+
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(px(12), px(8), px(12), px(12))
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(px(4), px(4), px(4), px(4))
         }
-        val header = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
-        }
-        // Visible "Sponsored" label so the poster is clearly marked as an advertisement.
-        val sponsoredLabel = TextView(activity).apply {
-            text = activity.getString(R.string.ad_sponsored)
-            textSize = 12f
-            setTextColor(android.graphics.Color.WHITE)
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setPadding(px(10), px(4), px(10), px(4))
+
+        // Exact-size poster container with rounded clipping and corner overlays anchored to the image.
+        val posterFrame = android.widget.FrameLayout(activity).apply {
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(0xCC000000.toInt())
-                cornerRadius = px(10).toFloat()
+                setColor(android.graphics.Color.TRANSPARENT)
+                cornerRadius = cornerRadiusPx
             }
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, cornerRadiusPx)
+                }
+            }
+            clipToOutline = true
+            elevation = px(6).toFloat()
         }
-        val close = Button(activity).apply {
-            text = "×"
-            textSize = 25f
-            isEnabled = false
-            contentDescription = activity.getString(R.string.ad_close)
-            minWidth = px(42)
-            minHeight = px(42)
-            setPadding(0, 0, 0, 0)
-        }
-        header.addView(sponsoredLabel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        header.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
-        header.addView(close, LinearLayout.LayoutParams(px(46), px(44)))
-        root.addView(header)
+
         val poster = ImageView(activity).apply {
             setImageBitmap(bitmap)
             scaleType = ImageView.ScaleType.FIT_CENTER
-            adjustViewBounds = true
             contentDescription = activity.getString(R.string.ad_sponsored)
         }
-        root.addView(poster, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(420)))
+        posterFrame.addView(
+            poster,
+            android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        // Visible "Sponsored" label anchored inside the photo's top-left corner.
+        val sponsoredLabel = TextView(activity).apply {
+            text = activity.getString(R.string.ad_sponsored)
+            textSize = 11f
+            setTextColor(android.graphics.Color.WHITE)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(px(9), px(4), px(9), px(4))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xB8000000.toInt())
+                cornerRadius = px(10).toFloat()
+            }
+        }
+        posterFrame.addView(
+            sponsoredLabel,
+            android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.START
+            ).apply {
+                topMargin = px(8)
+                marginStart = px(8)
+            }
+        )
+
+        // Circular close button (48dp touch target, 34dp visual badge) pinned to the photo's top-right corner.
+        val closeIcon = TextView(activity).apply {
+            text = "×"
+            textSize = 20f
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            setTextColor(android.graphics.Color.WHITE)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(0xC8000000.toInt())
+                setStroke(px(1), 0xB3FFFFFF.toInt())
+            }
+        }
+        val close = android.widget.FrameLayout(activity).apply {
+            isEnabled = false
+            isClickable = true
+            isFocusable = true
+            alpha = 0.5f
+            contentDescription = activity.getString(R.string.ad_close)
+            addView(
+                closeIcon,
+                android.widget.FrameLayout.LayoutParams(px(34), px(34), Gravity.CENTER)
+            )
+        }
+        posterFrame.addView(
+            close,
+            android.widget.FrameLayout.LayoutParams(px(48), px(48), Gravity.TOP or Gravity.END).apply {
+                topMargin = px(2)
+                marginEnd = px(2)
+            }
+        )
+
+        root.addView(posterFrame, LinearLayout.LayoutParams(posterW, posterH))
+
         val actions = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -149,10 +245,20 @@ object CustomPopupManager {
             if (!enabled) return
             val button = Button(activity).apply {
                 text = label
+                isAllCaps = false
+                setTextColor(android.graphics.Color.WHITE)
+                textSize = 13.5f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(px(12), px(8), px(12), px(8))
+                minHeight = px(44)
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(androidx.core.content.ContextCompat.getColor(activity, R.color.colorPrimary))
+                    cornerRadius = px(12).toFloat()
+                }
                 setOnClickListener { callback() }
             }
             actions.addView(button, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                setMargins(px(3), px(6), px(3), 0)
+                setMargins(px(3), px(8), px(3), 0)
             })
         }
         val dialog = AlertDialog.Builder(activity).setView(root).create()
@@ -207,13 +313,24 @@ object CustomPopupManager {
             val url = config.optString("url")
             if (url.startsWith("https://") || url.startsWith("http://")) activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         }
-        if (actions.childCount > 0) root.addView(actions)
+        if (actions.childCount > 0) {
+            val actionsW = maxOf(posterW, minOf(maxW, px(240)))
+            root.addView(actions, LinearLayout.LayoutParams(actionsW, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
         dialog.setCancelable(false)
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
         dialog.show()
-        dialog.window?.setLayout((activity.resources.displayMetrics.widthPixels * 0.90f).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
+        onShown?.invoke()
+        dialog.window?.setLayout(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         val delay = config.optInt("close_delay", 3).coerceIn(2, 4) * 1000L
-        main.postDelayed({ if (dialog.isShowing) close.isEnabled = true }, delay)
+        val enableClose = Runnable {
+            if (dialog.isShowing) {
+                close.isEnabled = true
+                close.animate().alpha(1f).setDuration(180).start()
+            }
+        }
+        main.postDelayed(enableClose, delay)
+        dialog.setOnDismissListener { main.removeCallbacks(enableClose) }
         close.setOnClickListener { dialog.dismiss() }
     }
 }

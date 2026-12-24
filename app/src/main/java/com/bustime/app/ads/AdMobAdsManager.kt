@@ -253,7 +253,7 @@ object AdMobAdsManager {
      * slot N is reserved exclusively for AdMob App Open. A skipped/failed AdMob slot never
      * falls back to the Custom Popup, preventing two consecutive launch interruptions.
      */
-    fun runLaunchAdCycle(activity: Activity, onShowCustomPopup: () -> Unit) {
+    fun runLaunchAdCycle(activity: Activity, onShowCustomPopup: (onShown: () -> Unit) -> Unit) {
         if (gone(activity)) return
         refresh(activity) { config ->
             if (gone(activity)) return@refresh
@@ -270,11 +270,12 @@ object AdMobAdsManager {
             val slot = (previousSlot % cycle) + 1
             prefs.edit().putInt("launch_ads_cycle_count", slot).apply()
             if (slot < cycle) {
-                // The owner popup is shown at most once per calendar day.
+                // The owner popup is shown at most once per calendar day; mark only after it actually opens.
                 val today = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
                 if (prefs.getString("custom_popup_last_day", "") != today) {
-                    prefs.edit().putString("custom_popup_last_day", today).apply()
-                    onShowCustomPopup()
+                    onShowCustomPopup {
+                        prefs.edit().putString("custom_popup_last_day", today).apply()
+                    }
                 }
                 return@refresh
             }

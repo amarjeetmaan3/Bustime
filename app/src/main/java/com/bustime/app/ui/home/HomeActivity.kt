@@ -35,6 +35,7 @@ class HomeActivity : AppCompatActivity() {
 
     private var syncReceiverRegistered = false
     private var foregroundSyncJob: Job? = null
+    private var lastTickerSignature: String? = null
     private val syncReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             getSharedPreferences(Constants.PREFS_NAME, MODE_PRIVATE).edit()
@@ -61,7 +62,10 @@ class HomeActivity : AppCompatActivity() {
         val toolbar = findViewById<Toolbar>(R.id.toolbar)
         toolbar.inflateMenu(R.menu.home_menu)
         updateLanguageIndicator(toolbar)
-        loadWarningTicker()
+        applyWarningTicker(RemoteContentSettings.get(this))
+        if (!RemoteContentSettings.hasCached(this)) {
+            loadWarningTicker()
+        }
         toolbar.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 R.id.action_language -> { showLanguageDialog(); true }
@@ -81,8 +85,8 @@ class HomeActivity : AppCompatActivity() {
         }
 
         if (savedInstanceState == null) {
-            AdMobAdsManager.runLaunchAdCycle(this) {
-                com.bustime.app.ads.CustomPopupManager.showLocalSponsorshipAd(this)
+            AdMobAdsManager.runLaunchAdCycle(this) { onShown ->
+                com.bustime.app.ads.CustomPopupManager.showLocalSponsorshipAd(this, onShown)
             }
             replaceFragment(BusFragment())
         }
@@ -128,6 +132,10 @@ class HomeActivity : AppCompatActivity() {
                 val prefs = getSharedPreferences(Constants.PREFS_NAME, MODE_PRIVATE)
                 val changed = repository.syncData()
                 lastAutoSyncAt = System.currentTimeMillis()
+                // syncData() already refreshes RemoteContentSettings; update ticker only if backend text changed.
+                if (!isFinishing && !isDestroyed) {
+                    applyWarningTicker(RemoteContentSettings.get(this@HomeActivity))
+                }
                 val pendingUiRefresh = prefs.getBoolean(DataSyncWorker.KEY_PENDING_UI_REFRESH, false)
                 if ((changed || pendingUiRefresh) && !isFinishing &&
                     supportFragmentManager.findFragmentById(R.id.fragmentContainer) != null) {
@@ -177,7 +185,7 @@ class HomeActivity : AppCompatActivity() {
                 val repository = AppRepository.getInstance(this@HomeActivity)
                 val changed = repository.syncData()
                 refreshCurrentTab()
-                loadWarningTicker()
+                applyWarningTicker(RemoteContentSettings.get(this@HomeActivity))
                 val message = when {
                     repository.wasLastSyncPaused() -> R.string.refresh_paused
                     repository.didLastSyncFail() -> R.string.refresh_failed
@@ -232,28 +240,38 @@ class HomeActivity : AppCompatActivity() {
         item.title = getString(R.string.language)
     }
 
+    private fun applyWarningTicker(settings: RemoteContentSettings) {
+        val ticker = findViewById<TextView>(R.id.warningTicker) ?: return
+        val langs = RemoteContentSettings.pairedLanguages(LanguageHelper.current())
+        val pieces = if (settings.tickerEnabled) {
+            langs.mapNotNull { lang -> settings.ticker[lang]?.trim()?.takeIf { it.isNotEmpty() } }
+        } else {
+            emptyList()
+        }
+        val signature = "${settings.tickerEnabled}|${pieces.joinToString("||")}"
+        if (signature == lastTickerSignature) return
+        lastTickerSignature = signature
+        if (pieces.isEmpty()) {
+            ticker.text = ""
+            ticker.visibility = View.GONE
+            return
+        }
+        ticker.text = ("     " + pieces.joinToString("     •     ") + "     •     ").repeat(4)
+        ticker.visibility = View.VISIBLE
+        ticker.isSelected = false
+        ticker.post {
+            ticker.isSelected = true
+            ticker.requestLayout()
+        }
+    }
+
     private fun loadWarningTicker() {
         lifecycleScope.launch {
             val settings = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                RemoteContentSettings.refresh()
+                RemoteContentSettings.refresh(this@HomeActivity)
             }
-            val ticker = findViewById<TextView>(R.id.warningTicker)
-            if (!settings.tickerEnabled) {
-                ticker.visibility = View.GONE
-                return@launch
-            }
-            val langs = RemoteContentSettings.pairedLanguages(LanguageHelper.current())
-            val pieces = langs.mapNotNull { lang -> settings.ticker[lang]?.trim()?.takeIf { it.isNotEmpty() } }
-            if (pieces.isEmpty()) {
-                ticker.visibility = View.GONE
-                return@launch
-            }
-            ticker.text = ("     " + pieces.joinToString("     •     ") + "     •     ").repeat(4)
-            ticker.visibility = View.VISIBLE
-            ticker.isSelected = false
-            ticker.post {
-                ticker.isSelected = true
-                ticker.requestLayout()
+            if (!isFinishing && !isDestroyed) {
+                applyWarningTicker(settings)
             }
         }
     }

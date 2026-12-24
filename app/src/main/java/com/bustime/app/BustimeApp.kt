@@ -17,6 +17,8 @@ import androidx.core.view.updatePadding
 class BustimeApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        // Load cached ticker/content settings from disk immediately so HomeActivity never waits to show them.
+        com.bustime.app.data.RemoteContentSettings.init(this)
         // Fetch ad settings in the background now so the first route tap never waits for the network.
         com.bustime.app.ads.AdMobAdsManager.warmUp(this)
         if (Build.VERSION.SDK_INT >= 29) {
