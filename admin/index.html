@@ -3210,6 +3210,7 @@ function viewBusRequests() {
   var counts=reviewCounts;
   var html='<div class="bus-page-head"><div><h2>Bus Route Requests</h2><p class="muted">New public route submissions are reviewed here. Approval updates route data; publish when you are ready to make approved changes live.</p></div><div><button class="btn" data-act="sb-refresh">Refresh</button> <button class="btn" data-act="sb-logout">Sign out</button></div></div>';
   html+='<div class="chips">'+['pending','reviewed','approved','rejected','deleted'].map(function(st){return '<button class="btn '+(reviewStatus===st?'primary':'')+'" data-act="review-status" data-status="'+st+'">'+(st==='reviewed'?'Reviewed':st[0].toUpperCase()+st.slice(1))+' <span class="badge gray">'+counts[st]+'</span></button>';}).join('')+'</div>';
+  if(reviewStatus==='deleted'&&Number(counts.deleted))html+='<div class="toolbar"><span class="grow muted">Restore an item, or delete it permanently from the database.</span><button class="btn danger" data-act="sb-empty">Empty Deleted ('+Number(counts.deleted)+')</button></div>';
   var rows=subs.map(function(x,i){return {s:x,index:i};}).filter(function(x){return x.s.status===reviewStatus;});
   if(!rows.length) return html+'<div class="card"><h2>No '+esc(reviewStatus)+' route requests</h2><p class="muted">There are no submissions in this status right now.</p></div>'+adminPagerHtml('review',reviewPage,reviewTotal);
   return html+rows.map(function(x){
@@ -3221,9 +3222,13 @@ function viewBusRequests() {
       ? '<span class="badge amber">Route already deleted</span>'
       : (r.status==='pending'?'<button class="btn primary" data-act="sb-approve" data-i="'+x.index+'">Open review</button><button class="btn danger" data-act="sb-reject" data-i="'+x.index+'">Reject</button>':r.status==='reviewed'?'<span class="badge">Reviewed</span><button class="btn primary" data-act="sb-approve" data-i="'+x.index+'">Open review</button><button class="btn" data-act="sb-status-pending" data-i="'+x.index+'">Move to Pending</button>':r.status==='deleted'?'<span class="badge gray">Deleted</span><button class="btn" data-act="sb-status-pending" data-i="'+x.index+'">Restore</button>':'<span class="badge">'+esc(r.status==='approved'?'Approved':'Rejected')+'</span><button class="btn" data-act="sb-status-pending" data-i="'+x.index+'">Move to Pending</button>');
     var deletedNotice=routeDeleted?'<div class="alert warn"><b>This route has already been deleted.</b><br>This request is kept for history. It cannot be approved or published to recreate the deleted route.</div>':'';
-    return '<div class="card request-card" data-sub="'+x.index+'" data-request-card="'+detailKey+'" style="padding:7px 12px;margin-bottom:5px"><div class="request-row"><div class="request-title" title="'+esc(from+' → '+to)+'">'+esc(from)+' → '+esc(to)+'</div><div class="request-summary">'+esc(r.service_name||'Service not provided')+' · '+esc(r.start_time||'Time unknown')+'</div><div class="request-summary">Submitted '+esc(fmtDateTimeIST(r.created_at))+' · '+esc(r.phone||'No phone')+' · '+esc(r.status)+'</div><div class="request-actions" style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap"><button class="btn sm" data-act="community-toggle-details" data-detail="'+detailKey+'">Details ▾</button>'+routeActions+'<button class="btn danger" data-act="sb-delete" data-i="'+x.index+'">Delete</button></div></div><div class="request-details">'+deletedNotice+'<div class="row2"><div><label>Service</label><div>'+esc(r.service_name||'Not provided')+'</div></div><div><label>Departure</label><div><b>'+esc(r.start_time||'Not provided')+'</b></div></div></div><label>Stops and timings</label>'+stopDetails+'</div></div>';
+    return '<div class="card request-card" data-sub="'+x.index+'" data-request-card="'+detailKey+'" style="padding:7px 12px;margin-bottom:5px"><div class="request-row"><div class="request-title" title="'+esc(from+' → '+to)+'">'+esc(from)+' → '+esc(to)+'</div><div class="request-summary">'+esc(r.service_name||'Service not provided')+' · '+esc(r.start_time||'Time unknown')+'</div><div class="request-summary">Submitted '+esc(fmtDateTimeIST(r.created_at))+' · '+esc(r.phone||'No phone')+' · '+esc(r.status)+'</div><div class="request-actions" style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap"><button class="btn sm" data-act="community-toggle-details" data-detail="'+detailKey+'">Details ▾</button>'+routeActions+'<button class="btn danger" data-act="sb-delete" data-i="'+x.index+'">'+(r.status==='deleted'?'Delete permanently':'Delete')+'</button></div></div><div class="request-details">'+deletedNotice+'<div class="row2"><div><label>Service</label><div>'+esc(r.service_name||'Not provided')+'</div></div><div><label>Departure</label><div><b>'+esc(r.start_time||'Not provided')+'</b></div></div></div><label>Stops and timings</label>'+stopDetails+'</div></div>';
   }).join('')+adminPagerHtml('review',reviewPage,reviewTotal);
 }
+// Same delete flow as the Admin app: Delete moves to the Deleted tab; only "Delete permanently" removes the row.
+function deleteButton(x){return '<button class="btn danger" data-act="community-delete" data-kind="'+x._kind+'" data-id="'+esc(x.id)+'">Delete</button>';}
+function deletedActions(x){return '<button class="btn" data-act="community-restore" data-kind="'+x._kind+'" data-id="'+esc(x.id)+'">Restore</button><button class="btn danger" data-act="community-delete" data-kind="'+x._kind+'" data-id="'+esc(x.id)+'">Delete permanently</button>';}
+function publishPendingWarning(x){var r=x&&x.reviewed_data;return r&&String(r._bustime_publish_pending)==='true'&&!r._bustime_published_version?'\n\nWarning: this approved change is not published yet.':'';}
 function viewCommunity(mode) {
   if (!sbToken) return viewSupabaseSignIn();
   if (!community.corrections || !community.feedback || !community.busSubmissions || !community.operators) {
@@ -3255,7 +3260,8 @@ function viewCommunity(mode) {
   var scoped = all.filter(matchesMode);
   var countKey = mode==='bus'?'busSubmissions':mode==='corrections'?'corrections':mode==='feedback'?'feedback':communitySection;
   var selectedCounts = counts[countKey] || {pending:0,reviewed:0,approved:0,rejected:0};
-  html += '<div class="toolbar">' + ['pending','reviewed','approved','rejected'].map(function(st){ return '<button class="btn '+(communityStatus===st?'primary':'')+'" data-act="community-status" data-status="'+st+'">'+(st==='reviewed'?'Seen':st[0].toUpperCase()+st.slice(1))+' ('+selectedCounts[st]+')</button>'; }).join('') + '</div>';
+  html += '<div class="toolbar">' + ['pending','reviewed','approved','rejected','deleted'].map(function(st){ return '<button class="btn '+(communityStatus===st?'primary':'')+'" data-act="community-status" data-status="'+st+'">'+(st==='reviewed'?'Seen':st[0].toUpperCase()+st.slice(1))+' ('+(selectedCounts[st]||0)+')</button>'; }).join('') + '</div>';
+  if (communityStatus==='deleted' && Number(selectedCounts.deleted)) html += '<div class="toolbar"><span class="grow muted">Restore an item, or delete it permanently from the database.</span><button class="btn danger" data-act="community-empty" data-kind="'+esc(countKey)+'">Empty Deleted ('+Number(selectedCounts.deleted)+')</button></div>';
   var filtered = scoped.filter(function(x){ return x.status === communityStatus; });
   if (!filtered.length) html += '<div class="card"><p class="muted">No '+esc(communityStatus)+' requests match this filter.</p></div>';
   filtered.forEach(function(x){
@@ -3286,7 +3292,7 @@ function viewCommunity(mode) {
          ? '<p><b>Data deletion request</b> · Reference: '+esc(x.related_route||'-')+'</p><p>'+esc(x.message)+'</p><p class="muted">Requester contact: '+esc(x.contact||'-')+'</p>'
          : '<p><b>'+esc(x.category)+'</b> · Route '+esc(x.related_route||'-')+'</p><p>'+esc(x.message)+'</p><p class="muted">Contact: '+esc(x.contact||'-')+'</p>';
     }
-    var actions = x._kind==='feedback' ? (x.status==='pending' ? '<button class="btn primary" data-act="feedback-seen" data-id="'+esc(x.id)+'">Mark Seen</button>' : x.status==='reviewed' ? '<button class="btn" data-act="feedback-unseen" data-id="'+esc(x.id)+'">Mark Unseen</button>' : (x.status==='approved'||x.status==='rejected') ? '<button class="btn primary" data-act="feedback-seen" data-id="'+esc(x.id)+'">Mark Seen</button>' : '<span class="badge gray">'+esc(x.status||'Unknown')+'</span>') : ((x.status==='pending' ? '<button class="btn primary" data-act="community-open" data-kind="'+x._kind+'" data-id="'+esc(x.id)+'">Open review</button><button class="btn danger" data-act="community-reject" data-kind="'+x._kind+'" data-id="'+esc(x.id)+'">Reject</button>' : (x.status==='rejected' ? '<span class="badge gray">Rejected</span>' : x.status==='reviewed' ? '<span class="badge green">Seen</span>' : '<span class="badge green">Approved</span>')) + '<button class="btn danger" data-act="community-delete" data-kind="'+x._kind+'" data-id="'+esc(x.id)+'">Delete</button>');
+    var actions = x.status==='deleted' ? deletedActions(x) : x._kind==='feedback' ? (x.status==='pending' ? '<button class="btn primary" data-act="feedback-seen" data-id="'+esc(x.id)+'">Mark Seen</button>' : x.status==='reviewed' ? '<button class="btn" data-act="feedback-unseen" data-id="'+esc(x.id)+'">Mark Unseen</button>' : (x.status==='approved'||x.status==='rejected') ? '<button class="btn primary" data-act="feedback-seen" data-id="'+esc(x.id)+'">Mark Seen</button>' : '<span class="badge gray">'+esc(x.status||'Unknown')+'</span>') + deleteButton(x) : ((x.status==='pending' ? '<button class="btn primary" data-act="community-open" data-kind="'+x._kind+'" data-id="'+esc(x.id)+'">Open review</button><button class="btn danger" data-act="community-reject" data-kind="'+x._kind+'" data-id="'+esc(x.id)+'">Reject</button>' : (x.status==='rejected' ? '<span class="badge gray">Rejected</span>' : x.status==='reviewed' ? '<span class="badge green">Seen</span>' : '<span class="badge green">Approved</span>')) + deleteButton(x));
     var correctionRoute=x._kind==='corrections'?(data.routes||[]).find(function(r){return String(r.id)===String(x.route_id);}):null;
     var correctionRouteName=correctionRoute?(pname(placeById(correctionRoute.from))+' → '+pname(placeById(correctionRoute.to))):'';
     var isDataDeletion=x._kind==='feedback'&&String(x.category||'').toLowerCase()==='delete my data';
@@ -4248,12 +4254,18 @@ document.addEventListener('click', async function (e) {
     else if (act === 'sb-delete') {
       var deleteSub = subs && subs[i];
       if (!deleteSub) { toast('Request not found. Refresh the list and try again.'); return; }
-      var deleteMessage = 'Permanently delete only this route request? The live route and any other requests will remain unchanged.';
-      if (!confirm(deleteMessage)) return;
-      await sbFetch('/rest/v1/route_submissions?id=eq.' + encodeURIComponent(deleteSub.id), { method:'DELETE', headers:{ Prefer:'return=minimal' } });
-      subs.splice(i, 1);
-      await Promise.all([loadSubs(),loadCommunity()]);
-      toast('Route request deleted. Live route data was not changed.'); render();
+      var gone = deleteSub.status === 'deleted';
+      if (!confirm((gone ? 'Permanently delete this route request from the database? This cannot be undone.' : 'Move this route request to Deleted?') + publishPendingWarning(deleteSub) + '\nLive route data is not changed.')) return;
+      var subUrl = '/rest/v1/route_submissions?id=eq.' + encodeURIComponent(deleteSub.id);
+      if (gone) await sbFetch(subUrl, { method:'DELETE', headers:{ Prefer:'return=minimal' } });
+      else await sbFetch(subUrl, { method:'PATCH', headers:{ Prefer:'return=minimal' }, body:JSON.stringify({ status:'deleted' }) });
+      reviewPage=0; await loadCommunity(); await loadSubs();
+      toast(gone ? 'Permanently deleted.' : 'Moved to Deleted.'); render();
+    }
+    else if (act === 'sb-empty') {
+      if (!confirm('Permanently delete ALL deleted route requests from the database? This cannot be undone.')) return;
+      await sbFetch('/rest/v1/route_submissions?status=eq.deleted', { method:'DELETE', headers:{ Prefer:'return=minimal' } });
+      reviewPage=0; await loadCommunity(); await loadSubs(); toast('Deleted folder emptied.'); render();
     }
     else if (act === 'sb-approve') {
       if (subs && subs[i] && isRouteDeletedSubmission(subs[i])) { toast('This route has already been deleted. The request is retained for history and cannot be approved again.'); return; }
@@ -4434,15 +4446,32 @@ document.addEventListener('click', async function (e) {
       await sbFetch('/rest/v1/'+table+'?id=eq.'+encodeURIComponent(cid), { method:'PATCH', headers:{Prefer:'return=minimal'}, body:JSON.stringify(approvalPatch) });
       record.status = act==='community-approve'?'approved':'rejected'; toast(act==='community-approve'?(kind==='busSubmissions'?'Bus operator approved and published to the operator directory.':'Approved. If route data changed, press Publish to make it live.'):'Moved to Rejected.'); render();
     }
-    else if (act === 'community-delete') {
+    else if (act === 'community-delete' || act === 'community-restore') {
       var dk=b.getAttribute('data-kind'), did=b.getAttribute('data-id');
       var drec=(community[dk]||[]).find(function(x){return x.id===did;}), dtable=communityTable(dk,drec);
       if (!drec) { toast('Request not found. Refresh the list and try again.'); return; }
-      if (!confirm('Permanently delete this '+String(drec.status||'')+' '+String(drec._label||dk)+' request? This cannot be undone.')) return;
-      await sbFetch('/rest/v1/'+dtable+'?id=eq.'+encodeURIComponent(did),{method:'DELETE',headers:{Prefer:'return=minimal'}});
-      community[dk]=community[dk].filter(function(x){return x.id!==did;});
+      var rowUrl='/rest/v1/'+dtable+'?id=eq.'+encodeURIComponent(did), done;
+      if (act === 'community-restore') {
+        await sbFetch(rowUrl,{method:'PATCH',headers:{Prefer:'return=minimal'},body:JSON.stringify({status:'pending',reviewed_at:null})});
+        done='Restored to Pending.';
+      } else if (drec.status === 'deleted') {
+        if (!confirm('Permanently delete this request from the database? This cannot be undone.'+publishPendingWarning(drec))) return;
+        await sbFetch(rowUrl,{method:'DELETE',headers:{Prefer:'return=minimal'}});
+        done='Permanently deleted.';
+      } else {
+        if (!confirm('Move this request to Deleted?'+publishPendingWarning(drec))) return;
+        await sbFetch(rowUrl,{method:'PATCH',headers:{Prefer:'return=minimal'},body:JSON.stringify({status:'deleted'})});
+        done='Moved to Deleted.';
+      }
       if(communityReviewEditor&&communityReviewEditor.record&&communityReviewEditor.record.id===did)communityReviewEditor=null;
-      toast('Request deleted.'); render();
+      communityPage=0; await loadCommunity(); toast(done); render();
+    }
+    else if (act === 'community-empty') {
+      var emptyKind=b.getAttribute('data-kind');
+      var emptyKinds=emptyKind==='all'?['corrections','feedback','busSubmissions']:[emptyKind];
+      if (!confirm('Permanently delete ALL deleted requests of this type from the database? This cannot be undone.')) return;
+      for (var ek=0; ek<emptyKinds.length; ek++) await sbFetch('/rest/v1/'+communityTable(emptyKinds[ek])+'?status=eq.deleted',{method:'DELETE',headers:{Prefer:'return=minimal'}});
+      communityPage=0; await loadCommunity(); toast('Deleted folder emptied.'); render();
     }
     else if (act === 'category-add') {
       var categoryName=val('bus_category_name').trim();
