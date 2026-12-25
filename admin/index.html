@@ -2795,6 +2795,37 @@ var adConfig = {
     native_enabled:false,results_native_enabled:false,fullscreen_enabled:false,app_open_enabled:false,bus_every:4,fullscreen_every:5,app_open_every:1,launch_cycle_every:3,night_start_hour:20,night_end_hour:6}
 };
 function adEscape(v){return esc(v==null?'':String(v));}
+// Shared ad_settings rules (same as the Admin Android app): every save re-reads the server row and
+// writes only the fields changed here, so one panel never overwrites the other panel's changes.
+var AD_FORMAT_KEYS=['app_open_enabled','banner_enabled','native_enabled','fullscreen_enabled'];
+var adDefaults=JSON.parse(JSON.stringify(adConfig));
+var adBase=JSON.parse(JSON.stringify(adConfig));
+var adDirty=false;
+function adClone(v){return JSON.parse(JSON.stringify(v));}
+function adIsObj(v){return !!v&&typeof v==='object'&&!Array.isArray(v);}
+function adDiff(base,cur){var out={};Object.keys(cur).forEach(function(k){
+  var a=base?base[k]:undefined,b=cur[k];
+  if(adIsObj(a)&&adIsObj(b)){var d=adDiff(a,b);if(Object.keys(d).length)out[k]=d;}
+  else if(JSON.stringify(a)!==JSON.stringify(b))out[k]=b;
+});return out;}
+function adMerge(target,patch){var out=adClone(target);Object.keys(patch).forEach(function(k){
+  out[k]=adIsObj(out[k])&&adIsObj(patch[k])?adMerge(out[k],patch[k]):patch[k];
+});return out;}
+function adWithDefaults(saved){saved=saved||{};var out=Object.assign({},adClone(adDefaults),saved);
+  out.all_ads_enabled=saved.all_ads_enabled!==false;
+  out.my=Object.assign({},adDefaults.my,saved.my||{});
+  out.admob=Object.assign({},adDefaults.admob,saved.admob||{});
+  return out;}
+async function fetchAdConfig(){
+  var rows=await sbFetch('/rest/v1/ad_settings?select=config&id=eq.1',{method:'GET'});
+  return adWithDefaults(rows&&rows[0]&&rows[0].config);
+}
+function adGroupPatch(fresh,on){
+  var a=fresh.admob,patch={},saved={};
+  if(!on){AD_FORMAT_KEYS.forEach(function(k){saved[k]=!!a[k];patch[k]=false;});if(AD_FORMAT_KEYS.some(function(k){return saved[k];}))patch.saved_formats=saved;}
+  else{var prev=a.saved_formats||{},any=AD_FORMAT_KEYS.some(function(k){return prev[k]===true;});AD_FORMAT_KEYS.forEach(function(k){patch[k]=any?prev[k]===true:true;});}
+  return {admob:patch};
+}
 var adTargetCache={routes:[],operators:[]};
 function adTargetLabel(x,kind){
   if(kind==='route'){var a=x.fromName||x.from_name||x.from||x.fromId||x.from_id||x.origin||'',z=x.toName||x.to_name||x.to||x.toId||x.to_id||x.destination||'',t=x.time||x.departureTime||x.departure_time||'';return String(a||'Route')+' → '+String(z||'Destination')+(t?' · '+t:'');}
@@ -2806,11 +2837,15 @@ function adTargetOptions(){
   var savedKind=adConfig.my.target_kind||'route',savedId=String(adConfig.my.target_id||adConfig.my.route_id||''),groups=[];
   if(cat==='bus_route')groups.push(['Bus routes',adTargetCache.routes,'route']);
   else if(cat==='bus_operator')groups.push(['Bus / operator booking listings',adTargetCache.operators,'operator']);
+  else groups.push(['Bus routes',adTargetCache.routes,'route'],['Bus / operator booking listings',adTargetCache.operators,'operator']);
   var out='<option value="">Choose a listed target</option>';
   groups.forEach(function(g){out+='<optgroup label="'+g[0]+'">'+g[1].map(function(x){
     var id=String(x.id||x.routeId||x.route_id||x.operator_id||''),kind=g[2],value=kind+':'+id;
     return '<option value="'+adEscape(value)+'" '+(savedKind===kind&&savedId===id?'selected':'')+'>'+adEscape(adTargetLabel(x,kind))+'</option>';
   }).join('')+'</optgroup>';});
+  var found=groups.some(function(g){return g[2]===savedKind&&g[1].some(function(x){return String(x.id||x.routeId||x.route_id||x.operator_id||'')===savedId;});});
+  var kindAllowed=groups.some(function(g){return g[2]===savedKind;});
+  if(savedId&&kindAllowed&&!found)out+='<option value="'+adEscape(savedKind+':'+savedId)+'" selected>Saved listing (not in list): '+adEscape(savedId)+'</option>';
   if(groups.every(function(g){return !g[1].length;}))out+='<option disabled value="">No listings found for this category</option>';
   return out;
 }
@@ -2827,17 +2862,25 @@ function viewAdvertisement(){
   var my=adSubtab==='my';
   var c=my?adConfig.my:adConfig.admob;
   var adsOn=adConfig.all_ads_enabled!==false;
-  var html='<div class="ad-workspace"><div class="card ad-panel" style="margin-bottom:12px"><div class="updater-setting-row"><div class="updater-setting-copy"><strong>All ads (master switch)</strong><p>'+(adsOn?'ON — ads run as set in the tabs below.':'OFF — every ad is stopped: AdMob and My Advertisement. Phones show no ads at all.')+'</p></div>'+
-    '<button type="button" class="updater-switch '+(adsOn?'on':'off')+'" role="switch" aria-checked="'+(adsOn?'true':'false')+'" data-act="ads-master-toggle"><span class="updater-switch-track"><span class="updater-switch-knob"></span></span><strong>'+(adsOn?'ON':'OFF')+'</strong></button></div>'+
-    '<p class="muted" style="margin-top:8px">Pressing this switch saves immediately. Your individual ad settings below are kept and come back when you turn it ON.</p></div>'+
+  var myOn=!!adConfig.my.enabled;
+  var onCount=AD_FORMAT_KEYS.filter(function(k){return !!adConfig.admob[k];}).length;
+  function sw(act,title,note,on,disabled){
+    return '<div class="updater-setting-row"'+(disabled?' style="opacity:.5"':'')+'><div class="updater-setting-copy"><strong>'+title+'</strong><p>'+note+'</p></div>'+
+      '<button type="button" class="updater-switch '+(on?'on':'off')+'" role="switch" aria-checked="'+(on?'true':'false')+'" data-act="'+act+'"'+(disabled?' disabled':'')+'><span class="updater-switch-track"><span class="updater-switch-knob"></span></span><strong>'+(on?'ON':'OFF')+'</strong></button></div>';
+  }
+  var html='<div class="ad-workspace"><div class="card ad-panel" style="margin-bottom:12px">'+
+    sw('ads-master-toggle','All advertisements',adsOn?'Master switch for both systems':'OFF — phones show no ads at all.',adsOn,false)+
+    sw('ads-my-toggle','My Advertisement',!adsOn?'Turned off by All advertisements':myOn?(adConfig.my.poster_url?'Poster campaign ON':'ON, but no poster — nothing is shown'):'Poster campaign OFF',myOn,!adsOn)+
+    sw('ads-admob-toggle','Google AdMob',!adsOn?'Turned off by All advertisements':onCount?onCount+' of 4 formats ON':'All 4 formats OFF',onCount>0,!adsOn)+
+    '<p class="muted" style="margin-top:8px">Switches save immediately and match the Admin app.</p></div>'+
     '<div class="ad-tabs"><button class="btn '+(my?'primary':'')+'" data-act="ad-subtab" data-sub="my">My Advertisement</button><button class="btn '+(!my?'primary':'')+'" data-act="ad-subtab" data-sub="admob">AdMob Ads</button></div>';
   if(my){
-    html+='<section class="card ad-panel"><div class="ad-heading"><div><h2>Campaign setup</h2><p class="muted">A framed, dismissible poster shown at app launch — not a fullscreen ad.</p></div><label class="ad-check"><input id="ad_my_enabled" type="checkbox"'+adChecked(c.enabled)+'> Campaign enabled</label></div>'+
+    html+='<section class="card ad-panel"><div class="ad-heading"><div><h2>Campaign setup</h2><p class="muted">A framed, dismissible poster shown at app launch — not a fullscreen ad.</p></div></div>'+
     '<div class="ad-grid"><div class="ad-field"><label>Campaign category</label><select id="ad_category" onchange="refreshAdTargets()"><option value="general" '+(c.category==='general'?'selected':'')+'>General promotion</option><option value="bus_route" '+((c.category==='bus_route'||(c.category==='bus_operator'&&c.target_kind==='route'))?'selected':'')+'>Bus Route</option><option value="bus_operator" '+((c.category==='bus_operator'&&c.target_kind!=='route')?'selected':'')+'>Bus Operator / Book Bus</option></select></div><div class="ad-field"><label>Close button delay</label><select id="ad_close_delay"><option value="2" '+(Number(c.close_delay)===2?'selected':'')+'>2 seconds</option><option value="3" '+(Number(c.close_delay||3)===3?'selected':'')+'>3 seconds (recommended)</option><option value="4" '+(Number(c.close_delay)===4?'selected':'')+'>4 seconds</option></select></div></div>'+
     '<div class="ad-subhead">Poster artwork</div><div class="ad-field"><label>Public poster image URL</label><input id="ad_poster_url" value="'+adEscape(c.poster_url)+'" placeholder="https://..."></div>'+
     '<div class="ad-grid" style="margin-top:10px"><div class="ad-field"><label>Upload poster</label><input id="ad_poster_file" type="file" accept="image/png,image/jpeg,image/webp"><p class="muted ad-help">Recommended: 1080 × 1350 px (4:5), max 8 MB.</p></div>'+(c.poster_url?'<div><div class="ad-poster"><img src="'+adEscape(c.poster_url)+'" alt="Poster preview"><span>Current campaign artwork<br>Preview uses the saved image URL.</span></div><button class="btn danger" type="button" data-act="ad-delete-poster" style="margin-top:10px">Delete uploaded poster</button></div>':'<div class="ad-poster"><span>Poster preview will appear here after an image URL is set.</span></div>')+'</div>'+
     '<div class="ad-subhead">Campaign schedule</div><div class="ad-grid"><div class="ad-field"><label>Start date</label><input id="ad_start_date" type="date" value="'+adEscape(c.start_date)+'"></div><div class="ad-field"><label>End date</label><input id="ad_end_date" type="date" value="'+adEscape(c.end_date)+'"></div></div>'+
-    '<div class="ad-subhead">Display frequency</div><div class="ad-grid"><div><label class="ad-check"><input id="ad_my_every_open" type="checkbox"'+adChecked(c.every_open)+' onchange="toggleAdMyFrequencyUi()"> Show on every app open (bypass other limits)</label><p class="muted ad-help">When enabled, ignores the daily limit, first 3 ad-free opens, and the AdMob launch cycle. Master switch, Campaign enabled, and date range still apply.</p></div><div class="ad-field" id="ad_my_max_per_day_wrap" style="opacity:'+(c.every_open?'0.55':'1')+'"><label>Max times per day</label><input id="ad_my_max_per_day" type="number" min="1" max="50" value="'+adEscape(Math.max(1,Math.min(50,parseInt(c.max_per_day,10)||1)))+'"'+(c.every_open?' disabled':'')+'><p class="muted ad-help">Used when "Show on every app open" is unchecked (default: 1 time per day).</p></div></div>'+
+    '<div class="ad-subhead">Display frequency</div><div class="ad-grid"><div><label class="ad-check"><input id="ad_my_every_open" type="checkbox"'+adChecked(c.every_open)+' onchange="toggleAdMyFrequencyUi()"> Show on every app open (bypass other limits)</label><p class="muted ad-help">When enabled, ignores the daily limit, first 3 ad-free opens, and the AdMob launch cycle. All advertisements, My Advertisement switch, and date range still apply.</p></div><div class="ad-field" id="ad_my_max_per_day_wrap" style="opacity:'+(c.every_open?'0.55':'1')+'"><label>Max times per day</label><input id="ad_my_max_per_day" type="number" min="1" max="50" value="'+adEscape(Math.max(1,Math.min(50,parseInt(c.max_per_day,10)||1)))+'"'+(c.every_open?' disabled':'')+'><p class="muted ad-help">Used when "Show on every app open" is unchecked (default: 1 time per day).</p></div></div>'+
     '<div class="ad-subhead">Optional call-to-action buttons</div><p class="muted ad-help">Only the actions enabled below will appear with the campaign.</p>'+
     '<div class="ad-grid" style="margin-top:10px"><div><label class="ad-check"><input id="ad_check_route_enabled" type="checkbox"'+adChecked(c.check_route_enabled)+'> '+adEscape(adActionLabel(c.target_kind||(c.category==='bus_route'?'route':c.category==='bus_operator'?'operator':'')))+' button</label><div class="ad-field" style="margin-top:8px"><label>Choose the matching listing</label><select id="ad_target_id" onchange="refreshAdActionLabel()">'+adTargetOptions()+'</select><input id="ad_route_id" type="hidden" value="'+adEscape(c.route_id)+'"></div></div>'+
     '<div><label class="ad-check"><input id="ad_call_enabled" type="checkbox"'+adChecked(c.call_enabled)+'> Call button</label><div class="ad-field" style="margin-top:8px"><label>Phone number</label><input id="ad_phone" inputmode="tel" value="'+adEscape(c.phone)+'" placeholder="+91..."></div></div>'+
@@ -2873,20 +2916,27 @@ function viewAdvertisement(){
 async function loadAdConfig(){
   if(!cfg.sbUrl||!cfg.sbKey)return;
   await loadAdTargets();
-  var rows=await sbFetch('/rest/v1/ad_settings?select=config&id=eq.1',{method:'GET'});
-  if(rows&&rows[0]&&rows[0].config){
-    var saved=rows[0].config;
-    adConfig.all_ads_enabled=saved.all_ads_enabled!==false;
-    adConfig.my=Object.assign({},adConfig.my,saved.my||{});
-    var savedAdmob=saved.admob||{};
-    adConfig.admob=Object.assign({},adConfig.admob,savedAdmob);
-    // Loading settings is read-only. Ad Unit IDs and enable switches are written
-    // only when the owner explicitly presses "Save AdMob settings".
-  }
+  adConfig=await fetchAdConfig();
+  adBase=adClone(adConfig);
+  adDirty=false;
 }
-async function saveAdConfig(){
+// patchOf(fresh) returns only the fields to change; unsaved local edits of other fields are kept.
+async function saveAdPatch(patchOf){
   if(!cfg.sbUrl||!cfg.sbKey)throw new Error('Configure Supabase URL and anon key in Settings first.');
-  await sbFetch('/rest/v1/ad_settings?id=eq.1',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({id:1,config:adConfig,updated_at:new Date().toISOString()})});
+  var pending=adDiff(adBase,adConfig);
+  var fresh=await fetchAdConfig();
+  var patch=patchOf(fresh,pending);
+  var next=adMerge(fresh,patch);
+  await sbFetch('/rest/v1/ad_settings?on_conflict=id',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({id:1,config:next,updated_at:new Date().toISOString()})});
+  adBase=next;
+  Object.keys(patch).forEach(function(k){
+    if(adIsObj(patch[k])&&adIsObj(pending[k]))Object.keys(patch[k]).forEach(function(f){delete pending[k][f];});
+    else delete pending[k];
+  });
+  adConfig=adMerge(next,pending);
+}
+function saveAdSection(section){
+  return saveAdPatch(function(fresh,pending){var out={};if(pending[section])out[section]=pending[section];return out;});
 }
 async function uploadAdPoster(file){
   if(!file) return;
@@ -2918,8 +2968,9 @@ async function deleteAdPoster(){
   try{objectPath=decodeURIComponent(savedUrl.slice(markerAt+marker.length).split('?')[0]);}catch(_){throw new Error('The saved poster URL is invalid.');}
   if(!objectPath||objectPath.split('/').some(function(part){return !part||part==='.'||part==='..';}))throw new Error('The saved poster path is invalid.');
   // Clear the saved URL first so the app will not keep showing a broken image if Storage cleanup fails.
-  adConfig.my.poster_url='';
-  await saveAdConfig();
+  // The campaign is switched off too, but only when the deleted file is the one currently saved.
+  await saveAdPatch(function(fresh){return fresh.my.poster_url===savedUrl?{my:{poster_url:'',enabled:false}}:{};});
+  adConfig.my.poster_url=adBase.my.poster_url===savedUrl?'':adBase.my.poster_url;
   var encodedPath=objectPath.split('/').map(encodeURIComponent).join('/');
   var response=await fetch(base+'/storage/v1/object/ads-posters/'+encodedPath,{method:'DELETE',headers:{apikey:cfg.sbKey,Authorization:'Bearer '+sbToken}});
   if(!response.ok){
@@ -4500,14 +4551,24 @@ document.addEventListener('click', async function (e) {
     else if (act === 'ads-master-toggle') {
       var adsWanted = adConfig.all_ads_enabled === false;
       if (!adsWanted && !confirm('Turn OFF all ads (AdMob and My Advertisement) for every phone?')) return;
-      adConfig.all_ads_enabled = adsWanted;
-      try { await saveAdConfig(); toast(adsWanted ? 'All ads are ON (as set in the tabs).' : 'All ads are OFF.'); }
-      catch (err) { adConfig.all_ads_enabled = !adsWanted; toast('Could not save: ' + (err.message || err)); }
-      render();
+      await saveAdPatch(function(){ return { all_ads_enabled: adsWanted }; });
+      toast(adsWanted ? 'All ads are ON.' : 'All ads are OFF.'); render();
     }
-    else if (act === 'ad-subtab') { adSubtab=b.getAttribute('data-sub')==='admob'?'admob':'my'; render(); }
+    else if (act === 'ads-my-toggle') {
+      var myWanted = !adConfig.my.enabled;
+      await saveAdPatch(function(fresh){
+        if (myWanted && !fresh.my.poster_url) throw new Error('Upload and save a poster before turning My Advertisement ON.');
+        return { my: { enabled: myWanted } };
+      });
+      toast('My Advertisement is ' + (myWanted ? 'ON.' : 'OFF.')); render();
+    }
+    else if (act === 'ads-admob-toggle') {
+      var groupWanted = !AD_FORMAT_KEYS.some(function(k){ return !!adConfig.admob[k]; });
+      await saveAdPatch(function(fresh){ return adGroupPatch(fresh, groupWanted); });
+      toast('Google AdMob is ' + (groupWanted ? 'ON.' : 'OFF.')); render();
+    }
+    else if (act === 'ad-subtab') { adDirty=false; adSubtab=b.getAttribute('data-sub')==='admob'?'admob':'my'; render(); }
     else if (act === 'ad-save-my') {
-      adConfig.my.enabled=!!document.getElementById('ad_my_enabled').checked;
       adConfig.my.category=document.getElementById('ad_category').value;
       adConfig.my.close_delay=Math.max(2,Math.min(4,parseInt(document.getElementById('ad_close_delay').value,10)||3));
       var posterInput=document.getElementById('ad_poster_file');
@@ -4538,9 +4599,10 @@ document.addEventListener('click', async function (e) {
       if(adConfig.my.enabled&&!adConfig.my.poster_url)throw new Error('Upload or enter a poster URL before enabling the campaign.');
       if(adConfig.my.start_date&&adConfig.my.end_date&&adConfig.my.end_date<adConfig.my.start_date)throw new Error('Campaign end date must be on/after start date.');
       if(adConfig.my.check_route_enabled&&!adConfig.my.target_id)throw new Error('Choose a listed target for the selected campaign category.');
-      if(adConfig.my.call_enabled&&!adConfig.my.phone)throw new Error('Enter a phone number for Call.');
+      var phoneDigits=adConfig.my.phone.replace(/\D/g,'').length;
+      if(adConfig.my.call_enabled&&(phoneDigits<7||phoneDigits>15))throw new Error('Enter a valid phone number (7–15 digits) for the Call button.');
       if(adConfig.my.link_enabled&&!/^https?:\/\//i.test(adConfig.my.url))throw new Error('Enter a valid http:// or https:// URL.');
-      await saveAdConfig();toast('My Advertisement settings saved.');render();
+      await saveAdSection('my');adDirty=false;toast('My Advertisement settings saved.');render();
     }
     else if (act === 'ad-save-admob') {
       adConfig.admob.app_open_unit_id=document.getElementById('ad_app_open_unit_id').value.trim();
@@ -4559,7 +4621,8 @@ document.addEventListener('click', async function (e) {
       adConfig.admob.launch_cycle_every=Math.max(1,Math.min(20,parseInt(document.getElementById('ad_launch_cycle_every').value,10)||3));
       adConfig.admob.night_start_hour=Math.max(0,Math.min(23,parseInt(document.getElementById('ad_night_start_hour').value,10)||0));
       adConfig.admob.night_end_hour=Math.max(0,Math.min(23,parseInt(document.getElementById('ad_night_end_hour').value,10)||0));
-      await saveAdConfig();toast('AdMob settings saved.');render();
+      if(['app_open_unit_id','banner_unit_id','native_unit_id','interstitial_unit_id'].some(function(k){var v=adConfig.admob[k];return v&&!/^ca-app-pub-\d{16}\/\d{10}$/.test(v);}))throw new Error('Ad Unit ID must match ca-app-pub-XXXXXXXXXXXXXXXX/NNNNNNNNNN (or leave it blank).');
+      await saveAdSection('admob');adDirty=false;toast('AdMob settings saved.');render();
     }
     else if (act === 'ad-upload-poster') { /* file input is handled by change listener */ }
     else if (act === 'ad-delete-poster') {
@@ -4583,6 +4646,15 @@ document.addEventListener('click', async function (e) {
   }
 });
 
+
+function adMarkDirty(e){if(e.target&&e.target.closest&&e.target.closest('.ad-workspace'))adDirty=true;}
+document.addEventListener('input',adMarkDirty);
+document.addEventListener('change',adMarkDirty);
+// Coming back to this browser tab picks up changes made from the Admin app.
+document.addEventListener('visibilitychange',async function(){
+  if(document.hidden||tab!=='advertisement'||adDirty||!sbToken)return;
+  try{var fresh=await fetchAdConfig();if(tab!=='advertisement'||adDirty)return;adConfig=fresh;adBase=adClone(fresh);render();}catch(e){}
+});
 
 document.addEventListener('change',async function(e){
   if(e.target&&e.target.id==='ad_poster_file'&&e.target.files&&e.target.files[0]){
