@@ -1331,6 +1331,7 @@ function saveCfg() {
 // ============ State ============
 var data = null, baseVersion = 0, dirty = false;
 var snapshotVersion = 74;
+var lastPublishedAt = '';
 // Last clean shared state. Web Admin publishes the same entity deltas as Android MDM.
 var sharedBaseData = null;
 var mdmRevisionCursor = 0, mdmAutoSyncTimer = null, mdmAutoSyncBusy = false, mdmSyncError = null, mdmStaleWarning = '';
@@ -2560,7 +2561,7 @@ function viewDashboard() {
     '<div class="stats">' + stat(data.places.length, 'Total places') + stat(stands, 'Bus stands') + stat(data.routes.length, 'Total bus routes') +
     stat(hiddenRoutes, 'Hidden routes') + stat(pendingReviews, 'Pending reviews') + stat(pendingRoutes, 'Pending route submissions') +
     stat(pendingCorrections, 'Pending corrections') + stat(pendingBus + pendingFeedback, 'Other pending requests') + '</div>' +
-    '<div class="card"><h2>Publishing Overview</h2><p class="muted">Current revision: ' + baseVersion + ' · Snapshot revision: ' + snapshotVersion + ' · Timestamps use IST.</p>' +
+    '<div class="card"><h2>Publishing Overview</h2><p class="muted">Current revision: ' + baseVersion + ' · Snapshot revision: ' + snapshotVersion + (lastPublishedAt ? ' · Last published: ' + esc(fmtDateTimeIST(lastPublishedAt)) : '') + ' · Timestamps use IST.</p>' +
     '<p>' + (mdmStaleWarning ? '<span class="badge amber">Sync warning</span> ' + esc(mdmStaleWarning) : dirty ? '<span class="badge amber">Unpublished changes</span> Changes are waiting to be published.' : '<span class="badge green">Published</span> No local changes are waiting to be published.') + '</p>' + reportHtml(v) + '</div>' +
     '<div class="card"><h2>Quick Actions</h2><div class="toolbar" style="margin:12px 0 0">' +
     '<button class="btn primary" data-act="tab" data-t="routes">Manage Routes</button><button class="btn" data-act="tab" data-t="places">Manage Places</button>' +
@@ -2573,12 +2574,14 @@ function viewAnalytics() {
   return '<div class="bus-page-head"><div><h2>Analytics &amp; Stats</h2><p class="muted">Recorded app activity for the selected period. Only events actually received from the app are included.</p></div>' +
     '<button class="btn" data-act="analytics-refresh">↻ Refresh</button></div>' +
     '<div class="toolbar"><label style="margin:0">Report period</label><select id="analyticsPeriod" aria-label="Report period">' +
-    '<option value="today">Today</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option><option value="custom">Custom range</option></select>' +
+    '<option value="today">Today</option><option value="24h">Last 24 hours</option><option value="7" selected>Last 7 days</option><option value="15">Last 15 days</option><option value="30">Last 30 days</option><option value="custom">Custom range</option><option value="all">All time</option></select>' +
     '<input type="date" id="analyticsFrom" aria-label="Start date" style="max-width:180px;display:none">' +
     '<input type="date" id="analyticsTo" aria-label="End date" style="max-width:180px;display:none"></div>' +
     '<div class="stats" id="analyticsCards"><p class="muted">Loading recorded app activity…</p></div>' +
-    '<div class="row2"><div class="card"><h2>Activity over time</h2><p class="muted">Daily app events</p><div id="analyticsDaily" class="analytics-empty"><b>Loading recorded events…</b></div></div>' +
-    '<div class="card"><h2>Usage by section</h2><p class="muted">Recorded bus activity</p><div id="analyticsSections" class="analytics-empty"><b>Loading section activity…</b></div></div></div>';
+    '<div class="row2"><div class="card"><h2>Activity over time</h2><p class="muted">App events per day (per hour for a single day)</p><div id="analyticsDaily" class="analytics-empty"><b>Loading recorded events…</b></div></div>' +
+    '<div class="card"><h2>Usage by section</h2><p class="muted">Recorded bus activity</p><div id="analyticsSections" class="analytics-empty"><b>Loading section activity…</b></div></div></div>' +
+    '<div class="row2"><div class="card"><h2>Top routes</h2><p class="muted">Most viewed route details</p><div id="analyticsTopRoutes"></div></div>' +
+    '<div class="card"><h2>Top bus stands</h2><p class="muted">Most searched stands</p><div id="analyticsTopStands"></div></div></div>';
 
 }
 async function loadAnalytics() {
@@ -2587,45 +2590,71 @@ async function loadAnalytics() {
   var period = document.getElementById('analyticsPeriod');
   var fromInput = document.getElementById('analyticsFrom');
   var toInput = document.getElementById('analyticsTo');
-  var now = new Date(), todayIST = istDateKey(now), startKey = todayIST;
-  if (period && period.value === '30') { var monthStart = dateAtIST(todayIST, false); monthStart.setUTCDate(monthStart.getUTCDate()-29); startKey = istDateKey(monthStart); }
-  else if (period && period.value === '7') { var weekStart = dateAtIST(todayIST, false); weekStart.setUTCDate(weekStart.getUTCDate()-6); startKey = istDateKey(weekStart); }
-  else if (period && period.value === 'custom') {
+  var choice = period ? period.value : '7';
+  var now = new Date(), end = null, start = null;
+  if (choice === 'today' || choice === '7' || choice === '15' || choice === '30') {
+    var first = dateAtIST(istDateKey(now), false);
+    if (choice !== 'today') first.setUTCDate(first.getUTCDate() - (Number(choice) - 1));
+    start = dateAtIST(istDateKey(first), false);
+  } else if (choice === '24h') {
+    start = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  } else if (choice === 'custom') {
     if (!fromInput.value || !toInput.value) return;
-    startKey = fromInput.value;
-    if (startKey > toInput.value) { toast('Start date must be on or before end date.'); return; }
-    now = dateAtIST(toInput.value, true);
+    if (fromInput.value > toInput.value) { toast('Start date must be on or before end date.'); return; }
+    start = dateAtIST(fromInput.value, false);
+    end = dateAtIST(toInput.value, true);
   }
-  var start = dateAtIST(startKey, false);
+  var routesBox = document.getElementById('analyticsTopRoutes'), standsBox = document.getElementById('analyticsTopStands');
   var daily = document.getElementById('analyticsDaily'), sections = document.getElementById('analyticsSections');
   if (!sbToken) {
     cards.innerHTML = analyticsStat('—','App installations','Admin sign-in required') + analyticsStat('—','App sessions','Admin sign-in required') + analyticsStat('—','Bus searches','Admin sign-in required') + analyticsStat('—','Contact actions','Admin sign-in required');
     if (daily) daily.innerHTML = '<b>Sign in to view analytics</b>';
     if (sections) sections.innerHTML = '<b>Sign in to view analytics</b>';
+    if (routesBox) routesBox.innerHTML = ''; if (standsBox) standsBox.innerHTML = '';
     return;
   }
   try {
-    var timezone = 'Asia/Kolkata';
-    var summary = await sbFetch('/rest/v1/rpc/admin_analytics_summary', {
-      method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({p_start:start.toISOString(),p_end:now.toISOString(),p_timezone:timezone})
+    var args = {p_timezone:'Asia/Kolkata'};
+    if (start) args.p_start = start.toISOString();
+    if (end) args.p_end = end.toISOString();
+    var summary = await sbFetch('/rest/v1/rpc/admin_analytics_report', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(args)
     });
     summary = summary || {};
     cards.innerHTML =
-      analyticsStat(Number(summary.installations_total || 0),'App installations','Unique installation IDs recorded since tracking was added; reinstalls may count again') +
+      analyticsStat(Number(summary.installations_total || 0),'App installations','All time; reinstalls may count again') +
       analyticsStat(Number(summary.sessions_total || 0),'App sessions','Unique random app sessions in selected period') +
+      analyticsStat(Number(summary.app_opens || 0),'App opens','Times the app was opened') +
       analyticsStat(Number(summary.bus_searches || 0),'Bus searches','From–To and stand searches') +
+      analyticsStat(Number(summary.route_searches || 0),'Route searches','From–To searches') +
+      analyticsStat(Number(summary.stand_searches || 0),'Stand searches','Bus stand searches') +
+      analyticsStat(Number(summary.route_views || 0),'Route views','Route details opened') +
       analyticsStat(Number(summary.contact_actions || 0),'Contact actions','Recorded contact taps');
     if (daily) {
-      var vals = Array.isArray(summary.daily) ? summary.daily : [];
+      var vals = Array.isArray(summary.buckets) ? summary.buckets : [];
       var max = Math.max(1,...vals.map(function(v){return Number(v.total)||0;}));
       daily.innerHTML = vals.length
-        ? '<div class="analytics-bars" style="max-width:none;gap:3px">' + vals.map(function(v){
-            var total = Number(v.total)||0;
-            return '<div title="'+esc(v.day+': '+total+' events')+'" style="display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;flex:1;min-width:0"><i style="height:'+Math.max(3,Math.round(total/max*100))+'%;width:100%;background:#4F7EDB;border-radius:3px 3px 0 0"></i></div>';
-          }).join('') + '</div><b>'+Number(summary.events_total||0)+' events</b><p class="muted">Every day in the selected range, including days with zero events</p>'
+        ? '<div class="analytics-bars" style="max-width:none;gap:' + (vals.length > 60 ? 1 : 3) + 'px">' + vals.map(function(v){
+            var total = Number(v.total)||0, label = summary.hourly ? String(v.key)+':00' : String(v.key);
+            return '<div title="'+esc(label+': '+total+' events')+'" style="display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;flex:1;min-width:0"><i style="height:'+Math.max(3,Math.round(total/max*100))+'%;width:100%;background:#4F7EDB;border-radius:3px 3px 0 0"></i></div>';
+          }).join('') + '</div><b>'+Number(summary.events_total||0)+' events</b><p class="muted">Every '+(summary.hourly?'hour':'day')+' in the selected range, including those with zero events</p>'
         : '<b>No events recorded for this period</b>';
     }
+    var topTable = function(items, nameOf) {
+      return Array.isArray(items) && items.length
+        ? '<table><tbody>' + items.map(function(item){ return '<tr><td>'+esc(nameOf(String(item.id)))+'</td><td style="text-align:right"><b>'+Number(item.total||0)+'</b></td></tr>'; }).join('') + '</tbody></table>'
+        : '<p class="muted">Nothing recorded for this period</p>';
+    };
+    if (routesBox) routesBox.innerHTML = topTable(summary.top_routes, function(id){
+      var route = ((data && data.routes) || []).find(function(r){return sameRecordId(r.id,id);});
+      if (!route) return id;
+      var from = placeById(route.from), to = placeById(route.to);
+      return (from ? pname(from) : route.from) + ' → ' + (to ? pname(to) : route.to) + (route.time ? ' (' + route.time + ')' : '');
+    });
+    if (standsBox) standsBox.innerHTML = topTable(summary.top_stands, function(id){
+      var place = data && placeById(id);
+      return place ? pname(place) : id;
+    });
     if (sections) {
       var sectionData = summary.sections && typeof summary.sections === 'object' ? summary.sections : {};
       var names = Object.keys(sectionData).sort();
@@ -2640,6 +2669,7 @@ async function loadAnalytics() {
     console.warn('Analytics summary load failed:',err);
     if (daily) daily.innerHTML='<b>Could not load activity</b><p class="muted">Check the connection and retry.</p>';
     if (sections) sections.innerHTML='<b>Section activity is unavailable</b>';
+    cards.innerHTML = '<p class="muted">Analytics unavailable</p>';
     toast('Analytics could not be loaded. Check the connection and retry.');
   }
 }
@@ -3174,6 +3204,12 @@ async function loadCommunity() {
       community.operators = await sbFetch('/rest/v1/bus_operators?select=*&order=created_at.desc&limit=500');
       community.categories = await sbFetch('/rest/v1/bus_categories?select=*&order=name.asc&limit=500');
     } catch (e) { failed.push('operator directory (' + e.message + ')'); }
+  })());
+  jobs.push((async function() {
+    try {
+      var published = await sbFetch('/functions/v1/mdm-publish', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'list'})});
+      lastPublishedAt = (published && published.state && published.state.published_at) || lastPublishedAt;
+    } catch (e) { console.warn('Last published time unavailable:', e); }
   })());
   jobs.push((async function() {
     try {
@@ -4417,7 +4453,7 @@ document.addEventListener('click', async function (e) {
       if(rk==='corrections')applyApprovedCorrection(merged);
       if(rk==='busSubmissions'){
         if(!(merged.service_name||merged.operator_name)||!merged.location||!Array.isArray(merged.bus_types)||!merged.bus_types.length||!merged.phone){toast('Service name, bus types, operating location and phone are required.');return;}
-        await sbFetch('/rest/v1/bus_operators',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify({operator_name:merged.service_name||merged.operator_name,service_name:merged.service_name||merged.operator_name,bus_types:Array.isArray(merged.bus_types)?merged.bus_types:[],location:merged.location||null,phone:merged.phone,whatsapp:merged.whatsapp||null,details:merged.details||null,active:true})});
+        await sbFetch('/rest/v1/bus_operators',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify({operator_name:merged.service_name||merged.operator_name,service_name:merged.service_name||merged.operator_name,bus_types:Array.isArray(merged.bus_types)?merged.bus_types:[],location:merged.location||null,phone:String(merged.phone).replace(/\D/g,''),whatsapp:String(merged.whatsapp||'').replace(/\D/g,'')||null,details:merged.details||null,active:true})});
       }
       var durableReviewed=Object.assign({},merged);
       if(rk==='corrections')durableReviewed._bustime_publish_pending=true;
@@ -4444,7 +4480,7 @@ document.addEventListener('click', async function (e) {
         if (kind === 'corrections') applyApprovedCorrection(record);
         if (kind === 'busSubmissions') {
           if (!(record.service_name||record.operator_name) || !record.location || !Array.isArray(record.bus_types) || !record.bus_types.length || !record.phone) { toast('Service name, bus types, operating location and phone are required.'); return; }
-          await sbFetch('/rest/v1/bus_operators', { method:'POST', headers:{Prefer:'return=minimal'}, body:JSON.stringify({operator_name:record.service_name||record.operator_name,service_name:record.service_name||record.operator_name,bus_types:record.bus_types,location:record.location,phone:record.phone,whatsapp:record.whatsapp||null,details:record.details||null,active:true}) });
+          await sbFetch('/rest/v1/bus_operators', { method:'POST', headers:{Prefer:'return=minimal'}, body:JSON.stringify({operator_name:record.service_name||record.operator_name,service_name:record.service_name||record.operator_name,bus_types:record.bus_types,location:record.location,phone:String(record.phone).replace(/\D/g,''),whatsapp:String(record.whatsapp||'').replace(/\D/g,'')||null,details:record.details||null,active:true}) });
         }
       } else if (!confirm('Reject this request?')) return;
       var approvalStamp=new Date().toISOString();
@@ -4495,11 +4531,12 @@ document.addEventListener('click', async function (e) {
       await loadCommunity(); render();
     }
     else if (act === 'operator-add' || act === 'operator-update') {
-      var editingId=b.getAttribute('data-id'),on=busField('service_name'),loc=busField('location'),op=busField('phone').replace(/[^+0-9 -]/g,''),wa=busField('whatsapp').replace(/[^+0-9 -]/g,''),extra=busField('details');
+      var editingId=b.getAttribute('data-id'),on=busField('service_name'),loc=busField('location'),op=busField('phone').replace(/\D/g,''),wa=busField('whatsapp').replace(/\D/g,''),extra=busField('details');
       var selected=Array.prototype.map.call(document.querySelectorAll('.bus-type-options [data-bus-type]:checked'),function(el){return el.getAttribute('data-bus-type');});
       var custom=String((document.querySelector('[data-bus-other]')||{}).value||'').trim();
       if(selected.indexOf('Other')>=0){if(!custom){toast('Enter the custom bus type selected under Other.');return;}selected=selected.filter(function(t){return t!=='Other';}).concat(custom.split(',').map(function(t){return t.trim();}).filter(Boolean));}
       if(!on||!loc||op.replace(/\D/g,'').length<10||op.replace(/\D/g,'').length>13){toast('Enter service name, operating location and a valid 10–13 digit phone.');return;}
+      if(wa&&(wa.length<10||wa.length>13)){toast('WhatsApp number must be 10–13 digits.');return;}
       if(!selected.length){toast('Select at least one bus type.');return;}
       var payload={operator_name:on,service_name:on,bus_types:selected,phone:op,whatsapp:wa||null,location:loc,details:extra||null};
       if(act==='operator-add')payload.active=true;
