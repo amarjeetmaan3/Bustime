@@ -2378,7 +2378,9 @@ function validate() {
     if(timeOrderBad)warnings.push(tag + ': time sequence is out of order. Check From, intermediate stop and To times/day offsets.');
 
     var seenRoutePlaces=Object.create(null), repeated=[];
-    routePlaces.forEach(function(id){
+    // A circle route ends where it starts; that one repeat is expected.
+    var isCircle=routePlaces.length>2&&String(routePlaces[0])===String(routePlaces[routePlaces.length-1]);
+    (isCircle?routePlaces.slice(0,-1):routePlaces).forEach(function(id){
       var key=String(id);
       if(seenRoutePlaces[key]){if(repeated.indexOf(key)<0)repeated.push(key);}
       else seenRoutePlaces[key]=true;
@@ -2833,6 +2835,30 @@ function stopRow(place, time) {
     '<input type="time" class="st_time ed-time" value="'+esc(time||'')+'">'+
     '<div class="ed-actions">'+edActions(ED_ROUTE_ACTS)+'</div></div>';
 }
+// Circle route: make one end the same place as the other. A different place already there stays as a stop.
+function makeCircleRoute(atEnd) {
+  var source = atEnd ? 'from' : 'to', target = atEnd ? 'to' : 'from';
+  var names = function (key) { return ['en','hi','pa'].map(function (lang) { return routeNameValue(key, lang); }); };
+  var idOf = function (key) { var e = document.querySelector('[data-route-id="' + key + '"]'); return e ? e.value : ''; };
+  var fill = function (key, values, id) {
+    ['en','hi','pa'].forEach(function (lang, i) { var e = document.querySelector('[data-route-name="' + key + '"][data-lang="' + lang + '"]'); if (e) e.value = values[i]; });
+    document.querySelector('[data-route-id="' + key + '"]').value = id;
+  };
+  var from = names(source), old = names(target);
+  if (!from.some(Boolean)) { toast('Enter the ' + (atEnd ? 'From' : 'To') + ' place first.'); return; }
+  if (from.join('|').toLocaleLowerCase() === old.join('|').toLocaleLowerCase()) return;
+  var time = document.getElementById(atEnd ? 'fr_arrive' : 'fr_time');
+  if (old.some(Boolean)) {
+    var holder = $('#stops');
+    holder.insertAdjacentHTML(atEnd ? 'beforeend' : 'afterbegin', stopRow('', time.value));
+    var row = atEnd ? holder.lastElementChild : holder.firstElementChild;
+    fill(row.getAttribute('data-route-stop'), old, idOf(target));
+    initRouteAutoTranslation();
+  }
+  fill(target, from, idOf(source));
+  time.value = '';
+  toast('Circle route: ' + (atEnd ? 'To = From' : 'From = To') + '. Add its time if needed.');
+}
 function routeFormHtml() {
   var r=editing.draft;
   // Legacy routes sometimes copied a middle-stop time into route.time as well.
@@ -2845,7 +2871,9 @@ function routeFormHtml() {
     '<div class="edlist">'+edEndRow('From',routePlaceFields('from',r.from),'stop-insert-first','fr_time',fromTime)+
     '<div id="stops" class="ed-stops">'+(r.stops||[]).map(function(s){return stopRow(s.place,s.time);}).join('')+'</div>'+
     edEndRow('To',routePlaceFields('to',r.to),'','fr_arrive',r.arrive)+'</div>'+
-    '<button class="btn sm" data-act="add-stop">+ Add stop at end</button>'+foot('save-route');
+    '<button class="btn sm" data-act="add-stop">+ Add stop at end</button> '+
+    '<button class="btn sm" data-act="circle-end" title="Circle route: end where it starts">&#10227; To = From</button> '+
+    '<button class="btn sm" data-act="circle-start" title="Circle route: start where it ends">&#10227; From = To</button>'+foot('save-route');
 }
 
 var adSubtab = 'my';
@@ -4069,6 +4097,7 @@ document.addEventListener('click', async function (e) {
     }
     else if (act === 'add-stop') { $('#stops').insertAdjacentHTML('beforeend', stopRow('', '')); initRouteAutoTranslation(); }
     else if (act === 'rm-stop') { b.closest('.stoprow').remove(); }
+    else if (act === 'circle-end' || act === 'circle-start') { makeCircleRoute(act === 'circle-end'); }
     else if (act === 'stop-up') {
       var row = b.closest('.stoprow'), prev = row.previousElementSibling;
       if (prev) row.parentNode.insertBefore(row, prev);
@@ -4644,13 +4673,13 @@ document.addEventListener('click', async function (e) {
       render();
     }
     else if (act === 'content-save') {
-      var val=function(id){return document.getElementById(id).value.trim();};
-      var on=function(id){return document.getElementById(id).checked;};
+      var fieldText=function(id){return document.getElementById(id).value.trim();};
+      var isChecked=function(id){return document.getElementById(id).checked;};
       var form={
-        terms_enabled:on('content_terms_enabled'), popup_enabled:on('content_popup_enabled'), ticker_enabled:on('content_ticker_enabled'),
-        popup_seconds:Math.max(5,Math.min(60,parseInt(val('content_popup_seconds'),10)||5))
+        terms_enabled:isChecked('content_terms_enabled'), popup_enabled:isChecked('content_popup_enabled'), ticker_enabled:isChecked('content_ticker_enabled'),
+        popup_seconds:Math.max(5,Math.min(60,parseInt(fieldText('content_popup_seconds'),10)||5))
       };
-      ['terms','popup','ticker'].forEach(function(k){form[k]={en:val('content_'+k+'_en'),hi:val('content_'+k+'_hi'),pa:val('content_'+k+'_pa')};});
+      ['terms','popup','ticker'].forEach(function(k){form[k]={en:fieldText('content_'+k+'_en'),hi:fieldText('content_'+k+'_hi'),pa:fieldText('content_'+k+'_pa')};});
       // Send only what was changed here, over a fresh server copy, so changes made in the Admin app are kept.
       var base=JSON.parse(JSON.stringify(contentSettings)), patch={}, groups={};
       ['terms_enabled','popup_enabled','ticker_enabled','popup_seconds'].forEach(function(k){
