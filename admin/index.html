@@ -1915,12 +1915,16 @@ function viewHistory() {
   if (s.hasMore && !s.loading) html += '<p><button class="btn" data-act="history-more">Load older</button></p>';
   return html;
 }
+function recyclePlaceName(id) {
+  var found = ((data && data.places) || []).find(function (x) { return x.id === id; });
+  return found ? pname(found) : (id || '?');
+}
 function viewRecycleBin() {
-  return '<div class="bus-page-head"><div><h2>Recycle Bin</h2><p class="muted">Deleted bus routes and stops stay recoverable here until permanently deleted.</p></div><button class="btn" data-act="recycle-bin-refresh">Refresh</button></div>' +
+  return '<div class="bus-page-head"><div><h2>Recycle Bin</h2><p class="muted">Deleted bus routes and stops stay recoverable here until permanently deleted.</p></div><div><button class="btn" data-act="recycle-bin-refresh">Refresh</button> <button class="btn danger" data-act="recycle-empty"' + (recycleBinItems.length ? '' : ' disabled') + '>Empty bin</button></div></div>' +
     '<div class="tablewrap"><table><thead><tr><th>Type</th><th>Record</th><th>Deleted</th><th style="text-align:right">Actions</th></tr></thead><tbody>' +
     (recycleBinItems.map(function(item){
       var p=item.payload||{}, label=item.entity_type==='route'
-        ? (p.from||'?')+' → '+(p.to||'?')
+        ? recyclePlaceName(p.from)+' → '+recyclePlaceName(p.to)+(p.time?' · '+p.time:'')
         : (((p.name||{}).en)||((p.name||{}).hi)||((p.name||{}).pa)||item.entity_id);
       return '<tr><td><span class="badge gray">'+esc(item.entity_type)+'</span></td><td><b>'+esc(label)+'</b><div class="route-subline">ID: '+esc(item.entity_id)+'</div></td><td>'+esc(fmtDateTimeIST(item.deleted_at))+'</td><td class="actions"><button class="btn sm" data-act="recycle-restore" data-id="'+Number(item.id)+'">Restore</button><button class="btn sm danger" data-act="recycle-purge" data-id="'+Number(item.id)+'">Permanent delete</button></td></tr>';
     }).join('') || '<tr><td colspan="4" class="empty">Recycle Bin is empty.</td></tr>') + '</tbody></table></div>';
@@ -3915,6 +3919,14 @@ document.addEventListener('click', async function (e) {
       tab = 'recycleBin'; await loadRecycleBin(); render();
     }
     else if (act === 'recycle-bin-refresh') { await loadRecycleBin(); render(); }
+    else if (act === 'recycle-empty') {
+      if (!recycleBinItems.length || !confirm('Permanently delete all ' + recycleBinItems.length + ' item(s) in the Recycle Bin? This cannot be undone.')) return;
+      var failed = 0;
+      for (var ri = 0; ri < recycleBinItems.length; ri++) {
+        try { await recycleRequest('recycle-purge', recycleBinItems[ri].id); } catch (_) { failed++; }
+      }
+      await loadRecycleBin(); tab = 'recycleBin'; render(); toast(failed ? failed + ' item(s) could not be deleted.' : 'Recycle Bin emptied.');
+    }
     else if (act === 'recycle-restore') {
       var recycleId = Number(b.getAttribute('data-id'));
       if (!confirm('Restore this record to published data?')) return;
@@ -4560,19 +4572,29 @@ document.addEventListener('click', async function (e) {
       render();
     }
     else if (act === 'content-save') {
-      contentSettings = {
-        terms_enabled:document.getElementById('content_terms_enabled').checked,
-        terms:{en:document.getElementById('content_terms_en').value.trim(),hi:document.getElementById('content_terms_hi').value.trim(),pa:document.getElementById('content_terms_pa').value.trim()},
-        popup_enabled:document.getElementById('content_popup_enabled').checked,
-        popup:{en:document.getElementById('content_popup_en').value.trim(),hi:document.getElementById('content_popup_hi').value.trim(),pa:document.getElementById('content_popup_pa').value.trim()},
-        popup_seconds:Math.max(5,Math.min(60,parseInt(document.getElementById('content_popup_seconds').value,10)||5)),
-        ticker_enabled:document.getElementById('content_ticker_enabled').checked,
-        ticker:{en:document.getElementById('content_ticker_en').value.trim(),hi:document.getElementById('content_ticker_hi').value.trim(),pa:document.getElementById('content_ticker_pa').value.trim()},
-        update_notifications_enabled:contentSettings.update_notifications_enabled===true,
-        route_sync_paused:contentSettings.route_sync_paused===true
+      var val=function(id){return document.getElementById(id).value.trim();};
+      var on=function(id){return document.getElementById(id).checked;};
+      var form={
+        terms_enabled:on('content_terms_enabled'), popup_enabled:on('content_popup_enabled'), ticker_enabled:on('content_ticker_enabled'),
+        popup_seconds:Math.max(5,Math.min(60,parseInt(val('content_popup_seconds'),10)||5))
       };
-      await sbFetch('/rest/v1/app_content_settings?on_conflict=id',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({id:1,settings:contentSettings})});
-      toast('App popup and ticker settings saved. Terms & Conditions were saved unchanged.'); render();
+      ['terms','popup','ticker'].forEach(function(k){form[k]={en:val('content_'+k+'_en'),hi:val('content_'+k+'_hi'),pa:val('content_'+k+'_pa')};});
+      // Send only what was changed here, over a fresh server copy, so changes made in the Admin app are kept.
+      var base=JSON.parse(JSON.stringify(contentSettings)), patch={}, groups={};
+      ['terms_enabled','popup_enabled','ticker_enabled','popup_seconds'].forEach(function(k){
+        var before=k==='popup_seconds'?Math.max(5,Math.min(60,parseInt(base[k],10)||5)):!!base[k];
+        if(form[k]!==before)patch[k]=form[k];
+      });
+      ['terms','popup','ticker'].forEach(function(k){['en','hi','pa'].forEach(function(l){
+        if(form[k][l]!==String((base[k]||{})[l]||'').trim()){(groups[k]=groups[k]||{})[l]=form[k][l];}
+      });});
+      if(!Object.keys(patch).length&&!Object.keys(groups).length){toast('Nothing changed.');return;}
+      await loadContentSettings();
+      var next=Object.assign({},contentSettings,patch);
+      Object.keys(groups).forEach(function(k){next[k]=Object.assign({},contentSettings[k],groups[k]);});
+      await sbFetch('/rest/v1/app_content_settings?on_conflict=id',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({id:1,settings:next})});
+      contentSettings=next;
+      toast('Text settings saved.'); render();
     }
 
     else if (act === 'ads-master-toggle') {
@@ -4681,6 +4703,12 @@ document.addEventListener('change',adMarkDirty);
 document.addEventListener('visibilitychange',async function(){
   if(document.hidden||tab!=='advertisement'||adDirty||!sbToken)return;
   try{var fresh=await fetchAdConfig();if(tab!=='advertisement'||adDirty)return;adConfig=fresh;adBase=adClone(fresh);render();}catch(e){}
+});
+
+// Show switch changes made in the Admin app when this page is opened again.
+document.addEventListener('visibilitychange',async function(){
+  if(document.hidden||tab!=='settings'||!sbToken)return;
+  try{await loadContentSettings();if(tab==='settings')render();}catch(e){}
 });
 
 document.addEventListener('change',async function(e){
