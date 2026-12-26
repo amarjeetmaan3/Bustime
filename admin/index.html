@@ -1784,6 +1784,16 @@ async function loadRecycleBin() {
 }
 var historyState = { items: [], loading: false, error: '', hasMore: false, state: null, recycle: [], filters: { filter_operation:'', filter_entity_type:'', filter_source:'', filter_search:'', filter_from:'', filter_to:'' } };
 var syncMonitorState = { devices: [], errors: [], recycle: [], state: null, loading: false, error: '', status: 'pending', showRecycle: false };
+// History and bulk Sync Error actions use the same database functions as the Admin app.
+async function adminRpc(name, args) {
+  var response = await adminFetch(cfg.sbUrl.replace(/\/+$/, '') + '/rest/v1/rpc/' + name, {
+    method: 'POST', headers: { apikey: cfg.sbKey, Authorization: 'Bearer ' + sbToken, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+    body: JSON.stringify(args || {})
+  });
+  var result = {}; try { result = await response.json(); } catch (_) {}
+  if (!response.ok || !result.ok) throw new Error(result.message || result.error || ('HTTP ' + response.status));
+  return result;
+}
 async function loadHistory(reset) {
   if (!sbToken || historyState.loading) return;
   historyState.loading = true; historyState.error = '';
@@ -1797,19 +1807,24 @@ async function loadHistory(reset) {
       body.before_entity_type = last.entity_type;
       body.before_entity_id = last.entity_id;
     }
-    var response = await adminFetch(cfg.sbUrl.replace(/\/+$/, '') + '/functions/v1/mdm-history', {
-      method: 'POST', headers: { apikey: cfg.sbKey, Authorization: 'Bearer ' + sbToken, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
-      body: JSON.stringify(body)
-    });
-    var result = {}; try { result = await response.json(); } catch (_) {}
-    if (!response.ok || !result.ok) throw new Error(result.error || ('HTTP ' + response.status));
+    var result = await adminRpc('admin_history_list', { p: body });
     historyState.items = historyState.items.concat(result.items || []);
     historyState.hasMore = !!result.has_more;
     historyState.state = result.state || null;
-    historyState.recycle = result.recycle || [];
   } catch (e) { historyState.error = e.message; }
   historyState.loading = false;
   render();
+}
+async function deleteHistory(row) {
+  var args = row ? { p_revision: Number(row.revision), p_entity_type: row.entity_type, p_entity_id: row.entity_id } : { p_all: true };
+  await adminRpc('admin_history_delete', args);
+  await loadHistory(true);
+  toast(row ? 'History entry deleted.' : 'History cleared.');
+}
+async function manageSyncErrorsBulk(action, deviceId) {
+  await adminRpc('admin_sync_errors', { p_action: action, p_device_id: deviceId || null });
+  await loadSyncMonitor(syncMonitorState.status);
+  toast('Sync error list updated.');
 }
 async function loadSyncMonitor(status) {
   if (!sbToken || syncMonitorState.loading) return;
@@ -1841,34 +1856,6 @@ async function manageSyncError(action, item) {
   await loadSyncMonitor(syncMonitorState.status);
   toast(result.message || 'Sync error list updated.');
 }
-async function manageSyncDeviceErrors(action, deviceId) {
-  var listResponse = await adminFetch(cfg.sbUrl.replace(/\/+$/, '') + '/functions/v1/mdm-history', {
-    method: 'POST', headers: { apikey: cfg.sbKey, Authorization: 'Bearer ' + sbToken, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
-    body: JSON.stringify({ action: 'sync-monitor', status: 'all' })
-  });
-  var monitor = {}; try { monitor = await listResponse.json(); } catch (_) {}
-  if (!listResponse.ok || !monitor.ok) throw new Error(monitor.error || ('Could not load this device\'s error records (HTTP ' + listResponse.status + ').'));
-  var rows = (Array.isArray(monitor.errors) ? monitor.errors : []).filter(function(x){ return x.device_id === deviceId; });
-  if (!rows.length) {
-    await loadSyncMonitor(syncMonitorState.status);
-    toast('No saved error records found for this device. Device registration was not changed.');
-    return;
-  }
-  for (var i = 0; i < rows.length; i++) {
-    var x = rows[i];
-    var response = await adminFetch(cfg.sbUrl.replace(/\/+$/, '') + '/functions/v1/mdm-history', {
-      method: 'POST', headers: { apikey: cfg.sbKey, Authorization: 'Bearer ' + sbToken, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
-      body: JSON.stringify({ action: 'sync-error-manage', manage_action: action, device_id: x.device_id, revision: Number(x.revision), entity_type: x.entity_type, entity_id: x.entity_id })
-    });
-    var result = {}; try { result = await response.json(); } catch (_) {}
-    if (!response.ok || !result.ok) {
-      await loadSyncMonitor(syncMonitorState.status);
-      throw new Error(result.error || ('Could not manage all error records (HTTP ' + response.status + ').'));
-    }
-  }
-  await loadSyncMonitor(syncMonitorState.status);
-  toast(action === 'clear' ? rows.length + ' error record(s) moved to Recycle Bin. Device registration was kept.' : rows.length + ' error record(s) permanently deleted. Device registration was kept.');
-}
 async function scheduleSyncRetry(deviceId, revision, entityType, entityId) {
   var response = await adminFetch(cfg.sbUrl.replace(/\/+$/, '') + '/functions/v1/mdm-history', {
     method: 'POST', headers: { apikey: cfg.sbKey, Authorization: 'Bearer ' + sbToken, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
@@ -1881,13 +1868,14 @@ async function scheduleSyncRetry(deviceId, revision, entityType, entityId) {
 }
 function historyLabel(row) {
   var p = row.payload || row.before || {};
-  if (row.entity_type === 'route') return (p.from || '?') + ' → ' + (p.to || '?') + (p.time ? ' · ' + p.time : '');
+  var placeName = function (id) { var x = ((data && data.places) || []).find(function (q) { return q.id === id; }); return x ? pname(x) : (id || '?'); };
+  if (row.entity_type === 'route') return placeName(p.from) + ' → ' + placeName(p.to) + (p.time ? ' · ' + p.time : '');
   var n = p.name || {};
   return n.en || n.hi || n.pa || row.entity_id;
 }
 function historyChanged(row) {
   if (row.operation === 'delete') return 'Moved to Recycle Bin';
-  if (!row.before) return 'New or first version in this list';
+  if (!row.before) return 'New record (no earlier version in History)';
   var a = row.before, b = row.payload || {}, keys = {}, out = [];
   Object.keys(a).concat(Object.keys(b)).forEach(function (k) { keys[k] = 1; });
   Object.keys(keys).forEach(function (k) {
@@ -1895,28 +1883,35 @@ function historyChanged(row) {
   });
   return out.length ? 'Changed: ' + out.join(', ') : 'Re-published, no field changed (restore or repeat)';
 }
+function historyRecordIndex(row) {
+  if (row.operation === 'delete') return -1;
+  var list = (data && (row.entity_type === 'route' ? data.routes : data.places)) || [];
+  return list.findIndex(function (x) { return x.id === row.entity_id; });
+}
 function viewHistory() {
   var s = historyState, last = 0, html;
   var cur = s.state ? 'Current revision ' + s.state.revision + (s.state.published_at ? ' · last published ' + fmtDateTimeIST(s.state.published_at) : '') : '';
   html = '<div class="bus-page-head"><div><h2>History</h2><p class="muted">Permanent record of every published place and route change. ' + esc(cur) + '</p></div>' +
-    '<button class="btn" data-act="history-refresh">↻ Refresh</button></div>';
+    '<div><button class="btn" data-act="history-refresh">↻ Refresh</button> <button class="btn danger" data-act="history-clear-all"' + (s.items.length ? '' : ' disabled') + '>Clear History</button></div></div>';
   if (s.error) html += '<div class="card"><p class="muted">Could not load history: ' + esc(s.error) + '</p></div>';
   html += '<div class="card"><h3>Filter History</h3><div class="form-grid">' +
     '<label>Action<select id="historyFilterOperation" class="input"><option value="">All actions</option><option value="upsert"' + (s.filters.filter_operation==='upsert'?' selected':'') + '>Add / Update</option><option value="delete"' + (s.filters.filter_operation==='delete'?' selected':'') + '>Delete</option></select></label>' +
     '<label>Record type<select id="historyFilterType" class="input"><option value="">All types</option><option value="route"' + (s.filters.filter_entity_type==='route'?' selected':'') + '>Route</option><option value="place"' + (s.filters.filter_entity_type==='place'?' selected':'') + '>Place</option></select></label>' +
     '<label>Source<select id="historyFilterSource" class="input"><option value="">All sources</option><option value="web_admin"' + (s.filters.filter_source==='web_admin'?' selected':'') + '>Web Admin</option><option value="android_app"' + (s.filters.filter_source==='android_app'?' selected':'') + '>Android App</option><option value="legacy"' + (s.filters.filter_source==='legacy'?' selected':'') + '>Legacy</option></select></label>' +
-    '<label>Record ID<input id="historyFilterSearch" class="input" value="' + esc(s.filters.filter_search||'') + '" placeholder="Search by Route / Place ID"></label>' +
+    '<label>Search (ID or text)<input id="historyFilterSearch" class="input" value="' + esc(s.filters.filter_search||'') + '" placeholder="Route / Place ID, name, bus service"></label>' +
     '<label>From date<input id="historyFilterFrom" class="input" type="date" value="' + esc(s.filters.filter_from||'') + '"></label>' +
     '<label>To date<input id="historyFilterTo" class="input" type="date" value="' + esc(s.filters.filter_to||'') + '"></label></div>' +
     '<p><button class="btn primary" data-act="history-filter-apply">Apply Filters</button> <button class="btn" data-act="history-filter-clear">Clear Filters</button></p></div>';
-  html += '<div class="tablewrap"><table><thead><tr><th>Rev</th><th>When (IST)</th><th>Source</th><th>Type</th><th>Record</th><th>Action</th><th>What changed</th></tr></thead><tbody>' +
-    (s.items.map(function (row) {
+  html += '<div class="tablewrap"><table><thead><tr><th>Rev</th><th>When (IST)</th><th>Source</th><th>Type</th><th>Record</th><th>Action</th><th>What changed</th><th></th></tr></thead><tbody>' +
+    (s.items.map(function (row, i) {
       var showRev = row.revision !== last; last = row.revision;
       var op = row.operation === 'delete' ? '<span class="badge gray">delete</span>' : '<span class="badge">upsert</span>';
       return '<tr><td>' + (showRev ? '<b>' + esc(row.revision) + '</b>' : '') + '</td><td>' + (showRev ? esc(fmtDateTimeIST(row.created_at)) : '') +
         '</td><td><span class="badge gray">' + esc(row.source === 'web_admin' ? 'Web Admin' : (row.source === 'android_app' ? 'Android App' : 'Legacy / Unknown')) + '</span></td><td><span class="badge gray">' + esc(row.entity_type) + '</span></td><td><b>' + esc(historyLabel(row)) + '</b><div class="route-subline">ID: ' + esc(row.entity_id) + '</div></td><td>' + op +
-        '</td><td>' + esc(historyChanged(row)) + '</td></tr>';
-    }).join('') || '<tr><td colspan="7" class="empty">' + (s.loading ? 'Loading…' : 'No history yet.') + '</td></tr>') + '</tbody></table></div>';
+        '</td><td>' + esc(historyChanged(row)) + '</td><td style="white-space:nowrap">' +
+        (historyRecordIndex(row) >= 0 ? '<button class="btn sm" data-act="history-open" data-h="' + i + '">Open</button> ' : '') +
+        '<button class="btn sm danger" data-act="history-delete" data-h="' + i + '">Delete</button></td></tr>';
+    }).join('') || '<tr><td colspan="8" class="empty">' + (s.loading ? 'Loading…' : 'No history yet.') + '</td></tr>') + '</tbody></table></div>';
   if (s.hasMore && !s.loading) html += '<p><button class="btn" data-act="history-more">Load older</button></p>';
   return html;
 }
@@ -3936,15 +3931,18 @@ document.addEventListener('click', async function (e) {
     else if (act === 'analytics-refresh') { loadAnalytics(); }
     else if (act === 'history-refresh') { loadHistory(true); }
     else if (act === 'history-more') { loadHistory(false); }
+    else if (act === 'history-open') { var openRow = historyState.items[Number(b.getAttribute('data-h'))]; var openAt = openRow ? historyRecordIndex(openRow) : -1; if (openAt < 0) return; var openList = openRow.entity_type === 'route' ? data.routes : data.places; editing = { type: openRow.entity_type, index: openAt, draft: JSON.parse(JSON.stringify(openList[openAt])) }; render(); }
+    else if (act === 'history-delete') { var delRow = historyState.items[Number(b.getAttribute('data-h'))]; if (!delRow || !confirm('Permanently delete this History entry? Route and place data will not change. This cannot be undone.')) return; await deleteHistory(delRow); }
+    else if (act === 'history-clear-all') { if (!confirm('Permanently delete ALL History? Route and place data will not change. This cannot be undone.')) return; await deleteHistory(null); }
     else if (act === 'sync-monitor-refresh') { var smStatus = document.getElementById('syncMonitorStatus'); await loadSyncMonitor(smStatus ? smStatus.value : 'pending'); }
     else if (act === 'sync-error-retry') { await scheduleSyncRetry(b.getAttribute('data-device'), b.getAttribute('data-revision'), b.getAttribute('data-type'), b.getAttribute('data-id')); }
-    else if (act === 'sync-device-error-clear') { var clearDeviceId=b.getAttribute('data-device'); if(!confirm('Move all saved error records for this device to the Sync Errors Recycle Bin? The device registration will remain.')) return; await manageSyncDeviceErrors('clear', clearDeviceId); }
-    else if (act === 'sync-device-error-delete') { var deleteDeviceId=b.getAttribute('data-device'); if(!confirm('Permanently delete all saved error records for this device? The device registration will remain.')) return; await manageSyncDeviceErrors('delete', deleteDeviceId); }
+    else if (act === 'sync-device-error-clear') { var clearDeviceId=b.getAttribute('data-device'); if(!confirm('Move all saved error records for this device to the Sync Errors Recycle Bin? The device registration will remain.')) return; await manageSyncErrorsBulk('clear-device', clearDeviceId); }
+    else if (act === 'sync-device-error-delete') { var deleteDeviceId=b.getAttribute('data-device'); if(!confirm('Permanently delete all saved error records for this device? The device registration will remain.')) return; await manageSyncErrorsBulk('delete-device', deleteDeviceId); }
     else if (act === 'sync-error-bin-toggle') { syncMonitorState.showRecycle = !syncMonitorState.showRecycle; render(); }
     else if (act === 'sync-error-clear') { if(!confirm('Move this error to the Sync Errors Recycle Bin?')) return; await manageSyncError('clear', {device_id:b.getAttribute('data-device'),revision:Number(b.getAttribute('data-revision')),entity_type:b.getAttribute('data-type'),entity_id:b.getAttribute('data-id')}); }
     else if (act === 'sync-error-delete') { if(!confirm('Permanently delete this sync error? This cannot be undone.')) return; await manageSyncError('delete', {device_id:b.getAttribute('data-device'),revision:Number(b.getAttribute('data-revision')),entity_type:b.getAttribute('data-type'),entity_id:b.getAttribute('data-id')}); }
-    else if (act === 'sync-error-clear-all') { if(!confirm('Move ALL current sync errors to the Recycle Bin?')) return; await manageSyncError('clear-all'); }
-    else if (act === 'sync-error-delete-all') { if(!confirm('Permanently delete ALL current and recycled sync errors? This cannot be undone.')) return; await manageSyncError('delete-all'); }
+    else if (act === 'sync-error-clear-all') { if(!confirm('Move ALL current sync errors to the Recycle Bin?')) return; await manageSyncErrorsBulk('clear-all'); }
+    else if (act === 'sync-error-delete-all') { if(!confirm('Permanently delete ALL current and recycled sync errors? This cannot be undone.')) return; await manageSyncErrorsBulk('delete-all'); }
     else if (act === 'sync-error-restore') { await manageSyncError('restore', {bin_id:Number(b.getAttribute('data-bin-id'))}); }
     else if (act === 'sync-error-purge') { if(!confirm('Permanently delete this recycled sync error? This cannot be undone.')) return; await manageSyncError('purge', {bin_id:Number(b.getAttribute('data-bin-id'))}); }
     else if (act === 'history-filter-apply') { historyState.filters = { filter_operation: ($('#historyFilterOperation')||{}).value||'', filter_entity_type: ($('#historyFilterType')||{}).value||'', filter_source: ($('#historyFilterSource')||{}).value||'', filter_search: ($('#historyFilterSearch')||{}).value||'', filter_from: ($('#historyFilterFrom')||{}).value||'', filter_to: ($('#historyFilterTo')||{}).value||'' }; await loadHistory(true); }
