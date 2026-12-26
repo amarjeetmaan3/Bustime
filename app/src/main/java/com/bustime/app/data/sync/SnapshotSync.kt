@@ -8,6 +8,7 @@ import com.bustime.app.utils.Constants
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -85,6 +86,8 @@ class SnapshotSync(private val context: Context, private val dao: TransportDao) 
                         lastSyncFailed = true
                         false
                     } else result
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     lastSyncFailed = true
                     Log.w(TAG, "Sync failed; existing local data kept where possible: ${e.message}")
@@ -395,6 +398,9 @@ class SnapshotSync(private val context: Context, private val dao: TransportDao) 
                 }
             }
             null
+        } catch (e: CancellationException) {
+            // The user left the screen: the sync was stopped, the change itself did not fail.
+            throw e
         } catch (e: Exception) {
             e.message ?: "Change could not be applied"
         }
