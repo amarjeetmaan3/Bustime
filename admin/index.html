@@ -1673,7 +1673,7 @@ function initRouteAutoTranslation(){
 }
 function placeText(p) {
   var n = Object.keys(p.name || {}).map(function (k) { return p.name[k]; });
-  return n.concat(p.aliases || [], [p.id]).join(' ').toLowerCase();
+  return n.concat(p.aliases || [], [p.id, p.city || '', p.district || '']).join(' ').toLowerCase();
 }
 function slug(s) { return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, ''); }
 function makeId(prefix, base, exists) {
@@ -2683,7 +2683,7 @@ function analyticsStat(value, label, note) {
 function viewPlaces() {
   var q = filters.places.toLowerCase(), k = filters.placeKind;
   var rows = data.places.map(function (p, i) { return { p: p, i: i }; }).filter(function (x) {
-    return (!k || x.p.kind === k) && (!q || placeText(x.p).indexOf(q) >= 0);
+    return (!k || x.p.kind === k || (k === 'place' && x.p.kind === 'other')) && (!q || placeText(x.p).indexOf(q) >= 0);
   }).sort(function (a, b) { return pname(a.p).localeCompare(pname(b.p)); });
   return '<div class="toolbar"><input class="grow" id="f_places" data-filter="places" placeholder="Search places" value="' + esc(filters.places) + '">' +
     '<select id="f_pkind"><option value="">All types</option><option value="stand"' + (k === 'stand' ? ' selected' : '') + '>Bus stand</option>' +
@@ -2704,7 +2704,8 @@ function placeFormHtml() {
   return '<label>Type</label><select id="fp_kind"><option value="stand"' + (p.kind === 'stand' ? ' selected' : '') + '>Bus stand</option>' +
     '<option value="village"' + (p.kind === 'village' ? ' selected' : '') + '>Village</option>' +
     '<option value="city"' + (p.kind === 'city' ? ' selected' : '') + '>City</option>' +
-    '<option value="place"' + (p.kind === 'place' || !p.kind ? ' selected' : '') + '>Other place</option></select>' +
+    '<option value="place"' + (p.kind === 'place' || !p.kind ? ' selected' : '') + '>Other place</option>' +
+    '<option value="other"' + (p.kind === 'other' ? ' selected' : '') + '>Other</option></select>' +
     '<label>Name in English</label><input id="fp_en" value="' + esc(n.en) + '">' +
     '<label>Name in Hindi (editable; leave blank if unknown)</label><input id="fp_hi" data-autofilled="true" value="' + esc(n.hi) + '">' +
     '<label>Name in Punjabi (editable; leave blank if unknown)</label><input id="fp_pa" data-autofilled="true" value="' + esc(n.pa) + '">' +
@@ -4156,6 +4157,14 @@ document.addEventListener('click', async function (e) {
       var name = {};
       [['en','fp_en'], ['hi','fp_hi'], ['pa','fp_pa']].forEach(function (x) { if (val(x[1])) name[x[0]] = val(x[1]); });
       if (!Object.keys(name).length) { toast('Enter at least one name'); return; }
+      // Same rule as the Admin app: one name belongs to one place.
+      var plain = function (v) { return String(v || '').trim().toLocaleLowerCase().replace(/[!-\/:-@\[-`{-~\s]+/g, ' ').trim(); };
+      var wanted = Object.keys(name).map(function (k) { return plain(name[k]); }).filter(Boolean);
+      var current = editing.index < 0 ? null : data.places[editing.index];
+      var twin = data.places.find(function (other) {
+        return other !== current && ['en','hi','pa'].some(function (k) { var v = plain((other.name || {})[k]); return v && wanted.indexOf(v) >= 0; });
+      });
+      if (twin) { toast('This place name is already used by "' + pname(twin) + '" (' + twin.id + ').'); return; }
       var p = editing.index < 0 ? {} : data.places[editing.index];
       var kind = val('fp_kind');
       if (editing.index < 0) {
