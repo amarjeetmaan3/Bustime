@@ -1590,7 +1590,7 @@ function communityEditorValues(){
  return out;
 }
 var publishOpen = false;
-var filters = { places:'', placeKind:'', routes:'' };
+var filters = { places:'', placeKind:'', routes:'', routeFrom:'', routeTo:'', routeTime:'' };
 
 var NAV = [
   ['dashboard','Dashboard'], ['analytics','Analytics & Stats'], ['bus','Bus'],
@@ -2711,12 +2711,40 @@ function placeFormHtml() {
     '<div><label>District</label><input id="fp_dist" value="' + esc(p.district) + '"></div></div>' + foot('save-place');
 }
 
+function routeSequence(r) {
+  return [{ place:r.from, time:r.time }].concat(r.stops || [], [{ place:r.to, time:r.arrive }]).filter(function (s) { return s.place; });
+}
+// 01:55 and 13:55 are the same reading on a 12-hour clock, as in the Admin app's time filter.
+function sameClock(a, b) {
+  var x = routeTimeMinutes(a), y = routeTimeMinutes(b);
+  return isFinite(x) && isFinite(y) && x % 720 === y % 720;
+}
 function viewRoutes() {
   var q = filters.routes.toLowerCase().trim();
   var rows = data.routes.map(function (r, i) { return { r:r, i:i }; }).filter(function (x) {
     var from = pname(placeById(x.r.from)), to = pname(placeById(x.r.to));
-    var t = (from + ' ' + to + ' ' + (x.r.service || '') + ' ' + x.r.time + ' ' + x.r.from + ' ' + x.r.to).toLowerCase();
-    return !q || t.indexOf(q) >= 0;
+    var seq = routeSequence(x.r);
+    var t = [from, to, x.r.service, x.r.routeName, x.r.id].concat(seq.map(function (s) { return pname(placeById(s.place)) + ' ' + s.place + ' ' + (s.time || '') + ' ' + (s.time ? fmtTime(s.time) : ''); })).join(' ').toLowerCase();
+    if (q && t.indexOf(q) < 0) return false;
+    // Same as the Admin app: From must come before To, and a time may match at any stop.
+    x.notes = [];
+    var fromAt = -1;
+    if (filters.routeFrom) {
+      fromAt = seq.findIndex(function (s) { return sameRecordId(s.place, filters.routeFrom); });
+      if (fromAt < 0) return false;
+      x.notes.push(pname(placeById(filters.routeFrom)) + ': ' + fmtTime(seq[fromAt].time));
+    }
+    if (filters.routeTo) {
+      var toStop = seq.find(function (s, i) { return i > fromAt && sameRecordId(s.place, filters.routeTo); });
+      if (!toStop) return false;
+      x.notes.push(pname(placeById(filters.routeTo)) + ': ' + fmtTime(toStop.time));
+    }
+    if (filters.routeTime) {
+      var hit = seq.find(function (s) { return s.time && sameClock(s.time, filters.routeTime); });
+      if (!hit) return false;
+      x.notes.push('At ' + pname(placeById(hit.place)) + ': ' + fmtTime(hit.time));
+    }
+    return true;
   });
   rows.sort(function(a,b){
     var av, bv;
@@ -2743,8 +2771,12 @@ function viewRoutes() {
       '<div class="bus-route-stat"><div class="iconbox">▤</div><div><strong>' + withService + '</strong><span>Routes with service name</span></div></div>' +
       '<div class="bus-route-stat"><div class="iconbox">◉</div><div><strong>' + hiddenRoutes + '</strong><span>Hidden routes</span></div></div>' +
     '</div>' +
-    '<div class="bus-route-toolbar"><div class="searchbox"><span class="searchmark">⌕</span><input id="f_routes" data-filter="routes" placeholder="Search from, to, service, or departure time…" value="' + esc(filters.routes) + '"></div>' +
+    '<div class="bus-route-toolbar"><div class="searchbox"><span class="searchmark">⌕</span><input id="f_routes" data-filter="routes" placeholder="Search any stop, service, or time…" value="' + esc(filters.routes) + '"></div>' +
     '<select id="routeSort" aria-label="Sort routes"><option value="departure"' + (routeSort==='departure'?' selected':'') + '>Departure time</option><option value="from"' + (routeSort==='from'?' selected':'') + '>From place</option><option value="to"' + (routeSort==='to'?' selected':'') + '>To place</option><option value="service"' + (routeSort==='service'?' selected':'') + '>Service name</option><option value="hidden"' + (routeSort==='hidden'?' selected':'') + '>Hidden first</option></select>' +
+    '<select id="routeFrom" aria-label="Filter by From stop">' + placeOptions(filters.routeFrom).replace('Select a place', 'From (any)') + '</select>' +
+    '<select id="routeTo" aria-label="Filter by To stop">' + placeOptions(filters.routeTo).replace('Select a place', 'To (any)') + '</select>' +
+    '<input type="time" id="routeTime" aria-label="Filter by time at any stop" title="Time at any stop" style="max-width:140px" value="' + esc(filters.routeTime) + '">' +
+    (filters.routeFrom || filters.routeTo || filters.routeTime ? '<button class="btn sm" data-act="route-filter-clear">Clear filters</button>' : '') +
     '<span class="badge gray">' + rows.length + ' of ' + data.routes.length + ' routes</span>' +
     '<button class="btn" data-act="tab" data-t="settings">Data settings</button></div>' +
     '<div class="tablewrap bus-route-table"><table><thead><tr><th>DEPARTURE</th><th>ROUTE / STOPS</th><th>SERVICE</th><th>STOP COUNT</th><th style="text-align:right">ACTIONS</th></tr></thead><tbody>' +
@@ -2754,6 +2786,7 @@ function viewRoutes() {
       return '<tr><td><span class="route-time">' + esc(fmtTime(r.time)) + '</span>' +
         (r.arrive ? '<div class="route-subline">Arrival ' + esc(fmtTime(r.arrive)) + '</div>' : '') + '</td>' +
         '<td><div class="route-line"><span class="endpoint">' + esc(from) + '</span><span class="arrow">→</span><span class="endpoint">' + esc(to) + '</span>' + (r.hidden ? '<span class="badge amber">Hidden</span>' : '<span class="badge green">Visible</span>') + '</div>' +
+        (x.notes.length ? '<div class="route-subline">' + esc(x.notes.join(' · ')) + '</div>' : '') +
         '</td>' +
         '<td>' + (r.service ? '<b>' + esc(r.service) + '</b>' : '<span class="muted">No service name</span>') +
         (r.contact ? '<div class="route-subline">Contact: ' + esc(r.contact) + '</div>' : '') + '</td>' +
@@ -2763,7 +2796,7 @@ function viewRoutes() {
         '<button class="btn sm" data-act="edit-route" data-i="' + x.i + '">Edit</button>' +
         '<button class="btn sm" data-act="toggle-route-hidden" data-i="' + x.i + '">' + (r.hidden ? 'Show' : 'Hide') + '</button>' +
         '<button class="btn sm danger" data-act="del-route" data-i="' + x.i + '">Delete</button></td></tr>';
-    }).join('') || '<tr><td colspan="5" class="empty">' + (q ? 'No routes match this search. Try a different place or service name.' : 'No bus routes yet. Add your first route to get started.') + '</td></tr>') +
+    }).join('') || '<tr><td colspan="5" class="empty">' + (q || filters.routeFrom || filters.routeTo || filters.routeTime ? 'No routes match this search. Try a different place or service name.' : 'No bus routes yet. Add your first route to get started.') + '</td></tr>') +
     '</tbody></table></div><div class="bus-table-caption"><span>Showing <strong>' + rows.length + '</strong> route records</span><span>' + (dirty ? '● Unpublished edits' : '✓ Data loaded') + '</span></div>';
 }
 function placeOptions(sel) {
@@ -3833,6 +3866,7 @@ document.addEventListener('change', function (e) {
   if (e.target.id === 'analyticsFrom' || e.target.id === 'analyticsTo') { if (document.getElementById('analyticsPeriod') && document.getElementById('analyticsPeriod').value === 'custom' && document.getElementById('analyticsFrom').value && document.getElementById('analyticsTo').value) loadAnalytics(); }
   if (e.target.id === 'f_pkind') { filters.placeKind = e.target.value; render(); }
   if (e.target.id === 'routeSort') { routeSort = e.target.value || 'departure'; render(); }
+  if (['routeFrom','routeTo','routeTime'].indexOf(e.target.id) >= 0) { filters[e.target.id] = e.target.value; render(); }
 });
 // Automatic place translation. Translated fields stay editable; typing in one marks it manual.
 var placeTranslateTimer=null,placeTranslateSequence=0;
@@ -4140,6 +4174,7 @@ document.addEventListener('click', async function (e) {
       render(); toast('Return route prepared. Fill in the times and save.');
     }
     else if (act === 'toggle-route-hidden') { data.routes[i].hidden = !data.routes[i].hidden; setDirty(true); render(); toast(data.routes[i].hidden ? 'Route hidden from app; publish to apply.' : 'Route shown in app; publish to apply.'); }
+    else if (act === 'route-filter-clear') { filters.routeFrom = filters.routeTo = filters.routeTime = ''; render(); }
     else if (act === 'del-route') {
       var routeToDelete = data.routes[i];
       if (!routeToDelete) { toast('Route not found. Refresh and try again.'); return; }
