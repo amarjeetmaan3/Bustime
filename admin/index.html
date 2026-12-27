@@ -1618,6 +1618,10 @@ function pname(p) { var n=(p&&p.name)||{};return n.en||n.hi||n.pa||(p&&p.id)||''
 function sameRecordId(a,b) { return a != null && b != null && String(a).trim() === String(b).trim(); }
 function placeById(id) { return data.places.find(function(p){return sameRecordId(p.id,id);}); }
 function routeNameValue(prefix,lang){var el=document.querySelector('[data-route-name="'+prefix+'"][data-lang="'+lang+'"]');return el?String(el.value||'').trim():'';}
+function findByEnglish(english){
+ var key=String(english||'').trim().toLocaleLowerCase();
+ return (data.places||[]).find(function(p){return [(p.name||{}).en].concat(p.aliases||[]).some(function(n){return String(n||'').trim().toLocaleLowerCase()===key;});})||null;
+}
 function ensureRoutePlace(prefix){
  var idEl=document.querySelector('[data-route-id="'+prefix+'"]'),preferredId=idEl&&idEl.value||'',names={en:routeNameValue(prefix,'en'),hi:routeNameValue(prefix,'hi'),pa:routeNameValue(prefix,'pa')};
  var lang=['en','hi','pa'].find(function(code){return !!names[code];})||'',primary=lang&&names[lang];
@@ -1626,7 +1630,10 @@ function ensureRoutePlace(prefix){
  var preferred=preferredId?placeById(preferredId):null;
  var unchanged=!!preferred&&norm((preferred.name||{})[lang])===norm(primary);
  var exact=data.places.find(function(p){return Object.keys(p.name||{}).some(function(code){return code===lang&&norm(p.name[code])===norm(primary);})||(p.aliases||[]).some(function(a){return norm(a)===norm(primary);});})||null;
+ var spelled=!names.en&&hasIndicText(primary)?romanizeName(primary):'';
+ if(!unchanged&&!exact&&spelled)exact=findByEnglish(spelled);
  var place=unchanged?preferred:exact,created=false;
+ if(spelled&&!(place&&place.name&&place.name.en))names.en=spelled;
  if(!place){place={id:makeId('place_',primary,function(candidate){return !!placeById(candidate);}),kind:'place',name:{},aliases:[]};data.places.push(place);created=true;}
  place.name=place.name||{};
  if(created||unchanged)['en','hi','pa'].forEach(function(code){if(names[code])place.name[code]=names[code];});
@@ -3650,6 +3657,8 @@ function ensureReviewedPlace(names, preferredId) {
         (p.aliases||[]).some(function(alias){return norm(alias)===norm(primary);});
     })||null;
   }
+  if(!place&&!clean.en&&hasIndicText(primary))place=findByEnglish(romanizeName(primary));
+  if(!clean.en&&hasIndicText(primary)&&!(place&&place.name&&place.name.en))clean.en=romanizeName(primary);
   // If this is an existing-route correction and the admin has made the source
   // name distinct, a new Place is created only here during approval. No extra
   // checkbox/button is involved.
@@ -3929,6 +3938,7 @@ function autoTranslationEnabled(){return cfg.autoTranslationEnabled!==false;}
 async function translatePlaceText(text,target){
  if(!autoTranslationEnabled())return '';
  var source=String(text||'').trim();
+ if(target==='en'&&hasIndicText(source))return romanizeName(source);
  if((target==='hi'||target==='pa')&&/[A-Za-z]/.test(source)&&!/[\u0900-\u097F\u0A00-\u0A7F]/.test(source)){
   try{
    var pieces=source.match(/[A-Za-z]+|[^A-Za-z]+/g)||[];
@@ -3945,6 +3955,77 @@ async function translatePlaceTextGoogle(text,target){
  if(!response.ok)throw new Error('Translation service returned HTTP '+response.status);
  var result=await response.json();
  return Array.isArray(result)&&Array.isArray(result[0])?result[0].map(function(part){return part&&part[0]||'';}).join('').trim():'';
+}
+// ============ Hindi / Punjabi name -> English (same rules as the Admin app's NameRomanizer) ============
+var ROM_WORDS={
+ 'श्री':'Sri','ਸ੍ਰੀ':'Sri','ਸ਼੍ਰੀ':'Sri','दिल्ली':'Delhi','ਦਿੱਲੀ':'Delhi','जयपुर':'Jaipur','ਜੈਪੁਰ':'Jaipur','जोधपुर':'Jodhpur','संगरिया':'Sangaria','झुंझुनूं':'Jhunjhunu','झुंझुनू':'Jhunjhunu',
+ 'फिरोजपुर':'Firozpur','ਫ਼ਿਰੋਜ਼ਪੁਰ':'Firozpur','ਫਿਰੋਜ਼ਪੁਰ':'Firozpur','अमृतसर':'Amritsar','ਅੰਮ੍ਰਿਤਸਰ':'Amritsar','ਸ੍ਰੀਗੰਗਾਨਗਰ':'Sri Ganganagar','श्रीगंगानगर':'Sri Ganganagar',
+ 'बस':'Bus','ਬੱਸ':'Bus','स्टैंड':'Stand','स्टेण्ड':'Stand','स्टैण्ड':'Stand','ਸਟੈਂਡ':'Stand','अड्डा':'Adda','ਅੱਡਾ':'Adda','चौक':'Chowk','ਚੌਕ':'Chowk',
+ 'रेलवे':'Railway','ਰੇਲਵੇ':'Railway','स्टेशन':'Station','ਸਟੇਸ਼ਨ':'Station','जंक्शन':'Junction','ਜੰਕਸ਼ਨ':'Junction','सिंह':'Singh','ਸਿੰਘ':'Singh','राय':'Rai','ਰਾਏ':'Rai','फाजिल्का':'Fazilka','मुक्तसर':'Muktsar','ਮੁਕਤਸਰ':'Muktsar'};
+var ROM_SUFFIXES=[['नगर','nagar'],['गढ़','garh'],['गढ','garh'],['पुरा','pura'],['पुर','pur'],['वाला','wala'],['वाली','wali'],['शहर','shahar'],['सर','sar'],['गंज','ganj'],['बाद','bad'],['ਨਗਰ','nagar'],['ਗੜ੍ਹ','garh'],['ਗੜ','garh'],['ਪੁਰਾ','pura'],['ਪੁਰ','pur'],['ਵਾਲਾ','wala'],['ਵਾਲੀ','wali'],['ਸ਼ਹਿਰ','shahar'],['ਸਰ','sar'],['ਗੰਜ','ganj'],['ਬਾਦ','bad']];
+var ROM_CONS={'क':'k','ख':'kh','ग':'g','घ':'gh','ङ':'n','च':'ch','छ':'chh','ज':'j','झ':'jh','ञ':'n','ट':'t','ठ':'th','ड':'d','ढ':'dh','ण':'n','त':'t','थ':'th','द':'d','ध':'dh','न':'n','प':'p','फ':'f','ब':'b','भ':'bh','म':'m','य':'y','र':'r','ल':'l','ळ':'l','व':'v','श':'sh','ष':'sh','स':'s','ह':'h',
+ 'ਕ':'k','ਖ':'kh','ਗ':'g','ਘ':'gh','ਙ':'n','ਚ':'ch','ਛ':'chh','ਜ':'j','ਝ':'jh','ਞ':'n','ਟ':'t','ਠ':'th','ਡ':'d','ਢ':'dh','ਣ':'n','ਤ':'t','ਥ':'th','ਦ':'d','ਧ':'dh','ਨ':'n','ਪ':'p','ਫ':'f','ਬ':'b','ਭ':'bh','ਮ':'m','ਯ':'y','ਰ':'r','ਲ':'l','ਵ':'v','ਸ':'s','ਹ':'h','ੜ':'r'};
+var ROM_NUKTA={'क':'q','ख':'kh','ग':'g','ज':'z','ड':'r','ढ':'rh','फ':'f','ਸ':'sh','ਖ':'kh','ਗ':'g','ਜ':'z','ਫ':'f','ਲ':'l'};
+// precomposed nukta letters, written as escapes so both forms behave the same
+var ROM_PRE={'\u0958':'\u0915','\u0959':'\u0916','\u095a':'\u0917','\u095b':'\u091c','\u095c':'\u0921','\u095d':'\u0922','\u095e':'\u092b','\u095f':'\u092f','\u0a33':'\u0a32','\u0a36':'\u0a38','\u0a59':'\u0a16','\u0a5a':'\u0a17','\u0a5b':'\u0a1c','\u0a5e':'\u0a2b'};
+var ROM_VOWELS={'अ':'a','आ':'a','इ':'i','ई':'i','उ':'u','ऊ':'u','ऋ':'ri','ए':'e','ऐ':'ai','ओ':'o','औ':'au','ऑ':'o','ਅ':'a','ਆ':'a','ਇ':'i','ਈ':'i','ਉ':'u','ਊ':'u','ਏ':'e','ਐ':'ai','ਓ':'o','ਔ':'au'};
+var ROM_MATRAS={'ा':'a','ि':'i','ी':'i','ु':'u','ू':'u','ृ':'ri','े':'e','ै':'ai','ो':'o','ौ':'au','ॉ':'o','ॅ':'e','ਾ':'a','ਿ':'i','ੀ':'i','ੁ':'u','ੂ':'u','ੇ':'e','ੈ':'ai','ੋ':'o','ੌ':'au'};
+function romUnits(word){
+ var units=[],double=false;
+ for(var i=0;i<word.length;i++){
+  var ch=word[i],base=ROM_PRE[ch],nukta=!!base&&ch!=='\u0a36';
+  if(ch==='\u0a36'){base='\u0a38';nukta=true;}
+  if(base)ch=base;
+  if(ROM_CONS[ch]){
+   if(word[i+1]==='\u093c'||word[i+1]==='\u0a3c'){nukta=true;i++;}
+   var c=nukta&&ROM_NUKTA[ch]?ROM_NUKTA[ch]:ROM_CONS[ch];
+   if((ch==='व'||ch==='ਵ')&&units.length)c='w';
+   if(double){units.push({c:c.charAt(0),v:'',inherent:false,nasal:''});double=false;}
+   units.push({c:c,v:'a',inherent:true,nasal:''});
+  }else if(ROM_VOWELS[ch]){units.push({c:'',v:ROM_VOWELS[ch],inherent:false,nasal:''});}
+  else if(ROM_MATRAS[ch]!==undefined){var m=units[units.length-1];if(m){m.v=ROM_MATRAS[ch];m.inherent=false;}}
+  else if(ch==='्'||ch==='੍'){var h=units[units.length-1];if(h){h.v='';h.inherent=false;}}
+  else if(ch==='ं'||ch==='ँ'||ch==='ਂ'||ch==='ੰ'){var n=units[units.length-1];if(n)n.nasal='n';}
+  else if(ch==='ੱ'){double=true;}
+  else units.push({c:ch,v:'',inherent:false,nasal:''});
+ }
+ return units;
+}
+function romSyllables(word){
+ var u=romUnits(word),last=u.length-1;
+ if(last>0&&u[last].inherent&&!u[last].nasal&&u[last-1].v)u[last].v='';
+ for(var i=last-1;i>0;i--){
+  if(u[i].inherent&&!u[i].nasal&&u[i-1].v&&!u[i-1].nasal&&u[i+1].c&&u[i+1].v)u[i].v='';
+ }
+ return u.map(function(x,i){
+  var nasal=x.nasal;
+  if(nasal&&u[i+1]&&/^(p|b|bh|f|m)$/.test(u[i+1].c))nasal='m';
+  return x.c+x.v+nasal;
+ }).join('');
+}
+function romWord(word){
+ if(ROM_WORDS[word])return ROM_WORDS[word];
+ var singh=['सिंह','ਸਿੰਘ'];
+ for(var k=0;k<singh.length;k++){
+  var at=word.indexOf(singh[k]);
+  if(at>=0&&word!==singh[k])return (at?romWord(word.slice(0,at)):'')+'singh'+(at+singh[k].length<word.length?romWord(word.slice(at+singh[k].length)).toLowerCase():'');
+ }
+ for(var i=0;i<ROM_SUFFIXES.length;i++){
+  var s=ROM_SUFFIXES[i][0];
+  // the stem needs two letters of its own, so short names are never split
+  if(word.length>s.length&&word.slice(-s.length)===s&&romUnits(word.slice(0,-s.length)).length>1){
+   var stem=word.slice(0,-s.length);
+   return (ROM_WORDS[stem]||romSyllables(stem))+ROM_SUFFIXES[i][1];
+  }
+ }
+ return romSyllables(word);
+}
+function hasIndicText(v){return /[\u0900-\u097F\u0A00-\u0A7F]/.test(String(v||''));}
+function romanizeName(value){
+ var text=String(value||'').trim();
+ if(!hasIndicText(text))return text;
+ text=text.replace(/[०-९]/g,function(d){return String(d.charCodeAt(0)-0x0966);}).replace(/[੦-੯]/g,function(d){return String(d.charCodeAt(0)-0x0A66);}).replace(/[।॥]/g,' ');
+ return text.replace(/[\u0900-\u097F\u0A00-\u0A7F]+/g,function(w){var r=romWord(w);return r.charAt(0).toUpperCase()+r.slice(1);}).replace(/\s+/g,' ').trim();
 }
 function detectPlaceLanguage(value){
  value=String(value||'');var pa=(value.match(/[\u0A00-\u0A7F]/g)||[]).length,hi=(value.match(/[\u0900-\u097F]/g)||[]).length,en=(value.match(/[A-Za-z]/g)||[]).length;
