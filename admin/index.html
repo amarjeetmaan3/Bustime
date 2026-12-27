@@ -1598,7 +1598,7 @@ var NAV = [
 ];
 var TITLES = {
   dashboard:'Dashboard', analytics:'Analytics & Stats', bus:'Bus', places:'Bus · Places',
-  routes:'Bus · Routes', duplicates:'Bus · Duplicate Scanner', busRequests:'Review Center · Add Route / Pending Bus Route', addBus:'Bus · Add Your Bus', busDirectory:'Bus · Operator Directory',
+  routes:'Bus · Routes', duplicates:'Bus · Duplicate Scanner', photoRoute:'Bus · Photo to Route', busRequests:'Review Center · Add Route / Pending Bus Route', addBus:'Bus · Add Your Bus', busDirectory:'Bus · Operator Directory',
   corrections:'Review Center · Route Corrections', feedbackReview:'Review Center · Feedback',
   review:'Review Center', content:'App Text & Warnings', advertisement:'Advertisement', settings:'Settings', history:'History', errors:'Sync Errors', recycleBin:'Recycle Bin'
 };
@@ -2496,9 +2496,9 @@ function render() {
       (counts[n[0]] != null ? '<span class="count">' + counts[n[0]] + '</span>' : '') + '</button>';
   }).join('');
   refreshChrome();
-  var dataTabs = ['dashboard','bus','places','routes','duplicates'];
+  var dataTabs = ['dashboard','bus','places','routes','duplicates','photoRoute'];
   var views = { dashboard:viewDashboard, analytics:viewAnalytics, bus:viewPlaces,
-    places:viewPlaces, routes:viewRoutes, duplicates:viewDuplicates,
+    places:viewPlaces, routes:viewRoutes, duplicates:viewDuplicates, photoRoute:viewPhotoRoute,
     busRequests:viewBusRequests, busDirectory:function(){return viewCommunity('busDirectory');},
     addBus:function(){return viewCommunity('bus');},
     corrections:function(){return viewCommunity('corrections');}, feedbackReview:function(){return viewCommunity('feedback');}, review:viewReview, content:viewContentSettings, advertisement:viewAdvertisement, settings:viewSettings, history:viewHistory, errors:viewSyncErrors, recycleBin:viewRecycleBin };
@@ -2507,6 +2507,7 @@ function render() {
   } else {
     v.innerHTML = (views[tab] || viewDashboard)();
   }
+  if (tab === 'photoRoute') ocrDrawPreview();
   renderModal();
 }
 
@@ -2523,9 +2524,9 @@ function refreshWorkspaceNav() {
   if (['review','busRequests','addBus','corrections','feedbackReview'].indexOf(tab) >= 0) {
     items = [['review','Overview'],['busRequests','Add Route / Pending Bus Route'],['corrections','Route Corrections'],['feedbackReview','Feedback'],['addBus','Book Bus / Add Your Bus']];
     active = tab;
-  } else if (['bus','places','routes','duplicates','busDirectory'].indexOf(tab) >= 0) {
-    items = [['places','Places & Bus Stands'],['routes','Bus Routes'],['duplicates','Duplicate Scanner'],['busDirectory','Operator Directory']];
-    active = ['places','routes','duplicates','busDirectory'].indexOf(tab) >= 0 ? tab : 'bus';
+  } else if (['bus','places','routes','duplicates','photoRoute','busDirectory'].indexOf(tab) >= 0) {
+    items = [['places','Places & Bus Stands'],['routes','Bus Routes'],['duplicates','Duplicate Scanner'],['photoRoute','Photo to Route'],['busDirectory','Operator Directory']];
+    active = ['places','routes','duplicates','photoRoute','busDirectory'].indexOf(tab) >= 0 ? tab : 'bus';
   }
   host.innerHTML = items.length ? workspaceTabs(items,active) : '';
   host.style.display = items.length ? 'flex' : 'none';
@@ -2667,6 +2668,246 @@ function viewDuplicates(){
       (dupState.filter==='ignored'?'<button class="btn sm" data-act="dup-unignore" data-key="'+esc(c.key)+'">Restore</button>':'<button class="btn sm" data-act="dup-ignore" data-key="'+esc(c.key)+'">Ignore</button>')+
       '<button class="btn sm danger" data-act="del-route" data-i="'+ib+'">Delete B</button><button class="btn sm danger" data-act="del-route" data-i="'+ia+'">Delete A</button></div></div>';
   }).join('');
+}
+// ============ Photo to Route (same parsing and place matching as the Admin app's offline scan) ============
+var OCR_LIB='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+var photoState={image:null,crop:null,busy:false,status:'',routes:null,raw:'',error:''};
+var OCR_PHONE=/(?:\+91[\s-]?)?([6-9]\d{9})(?!\d)/;
+var OCR_BUSNO=/\b(?:bus|route|गाड़ी|बस|रूट)\s*(?:no\.?|number|नं\.?|#)\s*[:\-]?\s*[a-zA-Z0-9\-]+/gi;
+var OCR_RETURN=/(वापसी|वापस|रिटर्न|return|down\b|back\b|उल्टा|ਉਲਟਾ|ਵਾਪਸੀ)/i;
+var OCR_SERVICE=['prtc','pepsu','roadways','hrtc','rsrtc','upsrtc','ctu','punbus','travels','express','bus service','private','luxury','ac','volvo','रोडवेज','ट्रैवल्स','एक्सप्रेस','बस','ਰੋਡਵੇਜ਼','ਟਰੈਵਲਜ਼'];
+var OCR_NOISE=/(timetable|time\s*table|bus\s*timing|timing|route\s*detail|route\s*no|bus\s*no|समय\s*सारणी|टाइम\s*टेबल|मोबाइल|संपर्क|whatsapp|facebook|instagram|www\.|http|contact\s*no|mob\.?\s*no|ph\.?\s*no|\b(?:year|date|updated)\b|दिनांक|तारीख|वर्ष|^(?:daily|रोजाना|प्रतिदिन|समय|स्टॉप|stop|place|city|sr\.?\s*no|s\.?\s*no)$)/i;
+function ocrDigits(v){return String(v||'').replace(/[०-९]/g,function(d){return String(d.charCodeAt(0)-0x0966);}).replace(/[੦-੯]/g,function(d){return String(d.charCodeAt(0)-0x0A66);});}
+function ocrRepair(v){return v.replace(/[Oo]/g,'0').replace(/[Il]/g,'1');}
+function ocrPlausible(h,sep,m,period){
+  var colon=sep===':'||sep==='：'||sep===';',hd=/\d/.test(h),md=/\d/.test(m);
+  if((!hd&&!colon)||(!md&&!colon)||(!hd&&!md))return false;
+  var hh=parseInt(ocrRepair(h),10),mm=parseInt(ocrRepair(m),10);
+  if(isNaN(hh)||isNaN(mm)||mm>59)return false;
+  return period?hh>=1&&hh<=12:hh<=23;
+}
+function ocrTimeSep(){return /(?<![a-zA-Z\d:/-])([0-9oOIl]{1,2})\s*([:.;,：-])\s*([0-9oOIl]{2})(?:\s*(am|pm|a\.m\.|p\.m\.))?(?![a-zA-Z\d:/-])/gi;}
+function ocrTo24h(raw){
+  var v=ocrDigits(raw).trim().toLowerCase();if(!v)return '';
+  var sep=Array.from(v.matchAll(ocrTimeSep())).find(function(m){return ocrPlausible(m[1],m[2],m[3],m[4]||'');});
+  var h,m,period,hadSep=!!sep;
+  if(sep){h=ocrRepair(sep[1]);m=ocrRepair(sep[3]);period=(sep[4]||'').replace(/\./g,'');}
+  else{
+    var x=v.match(/(?<![a-zA-Z\d:/-])([01]?\d|2[0-3])\s+([0-5]\d)(?:\s*(am|pm|a\.m\.|p\.m\.))?(?![a-zA-Z\d:/-])/i)||v.match(/^(?:.*\s)?([01]\d|2[0-3])([0-5]\d)(?:\s*(am|pm|a\.m\.|p\.m\.))?$/i);
+    if(!x)return '';h=x[1];m=x[2];period=(x[3]||'').replace(/\./g,'');
+  }
+  var hour=parseInt(h,10),min=parseInt(m,10);
+  if(isNaN(hour)||isNaN(min)||min>59)return '';
+  if(!hadSep&&h.length===2&&!period){var c=parseInt(h+m,10);if(c>=1990&&c<=2040)return '';}
+  var evening=/शाम|ਸ਼ਾਮ|रात|ਰਾਤ|evening|night/.test(v),noon=/दोपहर|ਦੁਪਹਿਰ|afternoon/.test(v),morning=/सुबह|ਸਵੇਰੇ|प्रात|morning/.test(v);
+  if(period==='pm'&&hour>=1&&hour<=11)hour+=12;
+  else if(period==='am'&&hour===12)hour=0;
+  else if(!period&&evening&&hour>=1&&hour<=11)hour+=12;
+  else if(!period&&noon&&hour>=1&&hour<=6)hour+=12;
+  else if(!period&&morning&&hour===12)hour=0;
+  return hour>23?'':String(hour).padStart(2,'0')+':'+String(min).padStart(2,'0');
+}
+function ocrTimes(line){
+  var masked=line.replace(new RegExp(OCR_PHONE.source,'g'),function(x){return ' '.repeat(x.length);}).replace(OCR_BUSNO,function(x){return ' '.repeat(x.length);});
+  var withSep=Array.from(masked.matchAll(ocrTimeSep())).filter(function(m){return ocrPlausible(m[1],m[2],m[3],m[4]||'');});
+  if(withSep.length)return withSep;
+  function ok(m){var h=+m[1],min=+m[2];if(min>59)return false;return m[3]?h>=1&&h<=12:h<=23;}
+  var spaced=Array.from(masked.matchAll(/(?<![a-zA-Z\d:/-])([01]?\d|2[0-3])\s+([0-5]\d)(?:\s*(am|pm|a\.m\.|p\.m\.))?(?![a-zA-Z\d:/-])/gi)).filter(ok);
+  if(spaced.length&&(!/\p{L}/u.test(masked)||masked.length<=42))return spaced;
+  return Array.from(masked.matchAll(/(?<![a-zA-Z\d:/-])([01]\d|2[0-3])([0-5]\d)(?:\s*(am|pm|a\.m\.|p\.m\.))?(?![a-zA-Z\d:/-])/gi)).filter(function(m){var c=+(m[1]+m[2]);return (m[3]||c<1990||c>2040)&&ok(m);});
+}
+function ocrTimeInContext(token,line){
+  var direct=ocrTo24h(token);if(!direct||/am|pm|a\.m|p\.m/i.test(token))return direct;
+  var l=line.toLowerCase(),cue=/शाम|ਸ਼ਾਮ|रात|ਰਾਤ|evening|night/.test(l)?'pm':/दोपहर|ਦੁਪਹਿਰ|afternoon/.test(l)?'दोपहर':/सुबह|ਸਵੇਰੇ|morning/.test(l)?'am':'';
+  return cue?(ocrTo24h(token+' '+cue)||direct):direct;
+}
+function ocrCleanName(raw){
+  return String(raw).trim().replace(/^\(?\d+[.)\s]+/,'').replace(/\s+(से|to|via|वाया|बजे|am|pm|a\.m\.|p\.m\.)$/i,'').replace(/(बजे|am|pm|a\.m\.|p\.m\.)$/i,'').replace(/^(from|से|स्टॉप|stop|सुबह|दोपहर|शाम|रात|daily|रोजाना|प्रतिदिन)\s+/i,'').replace(/\s+(सुबह|दोपहर|शाम|रात|ਸਵੇਰੇ|ਦੁਪਹਿਰ|ਸ਼ਾਮ|ਰਾਤ)$/,'').replace(/\s+/g,' ').trim();
+}
+function ocrNameFrom(segment){
+  return ocrCleanName(segment.replace(new RegExp(OCR_PHONE.source,'g'),' ').replace(OCR_BUSNO,' ').replace(/[-–—→|:•()]+/g,' ').replace(/\s+/g,' '));
+}
+function ocrHasName(n){return n.length>=2&&/\p{L}/u.test(n);}
+function ocrSplitRow(line,matches){
+  var out=[];
+  if(/\p{L}/u.test(ocrNameFrom(line.slice(0,matches[0].index)))){
+    var cursor=0;
+    matches.forEach(function(m){
+      var seg=line.slice(cursor,m.index);cursor=Math.min(m.index+m[0].length,line.length);
+      var name=ocrNameFrom(seg);if(ocrHasName(name))out.push({rawName:name,time:ocrTimeInContext(m[0],seg+' '+m[0])});
+    });
+  }else{
+    matches.forEach(function(m,i){
+      var seg=line.slice(Math.min(m.index+m[0].length,line.length),i+1<matches.length?matches[i+1].index:line.length);
+      var name=ocrNameFrom(seg);if(ocrHasName(name))out.push({rawName:name,time:ocrTimeInContext(m[0],m[0]+' '+seg)});
+    });
+  }
+  return out;
+}
+function ocrUnique(stops){var seen={};return stops.filter(function(s){var k=s.rawName.toLowerCase()+'|'+s.time;if(seen[k])return false;seen[k]=true;return true;});}
+function ocrParseRoutes(lines){
+  var phone='',service='',sections=[],left=[],right=[],label='Route 1',stops=[],pending=[],twoRows=0;
+  function reconcile(){
+    if(!pending.length||!stops.length)return;
+    var untimed=[];stops.forEach(function(s,i){if(!s.time)untimed.push(i);});
+    if(pending.length>untimed.length)return;
+    var from=untimed.length-pending.length;
+    pending.forEach(function(t,i){stops[untimed[from+i]].time=t;});pending=[];
+  }
+  function flush(){reconcile();pending=[];if(stops.length>=2)sections.push({label:label,stops:stops});stops=[];}
+  var counts=lines.map(function(l){return ocrDigits(l).trim();}).filter(Boolean).map(function(l){return ocrTimes(l).length;});
+  var two=counts.filter(function(n){return n===2;}).length,one=counts.filter(function(n){return n===1;}).length;
+  var isTwo=two>=2&&two>=one;
+  lines.forEach(function(rawLine){
+    var line=ocrDigits(rawLine).trim();if(!line)return;
+    var p=line.match(OCR_PHONE);if(p&&!phone)phone=p[1];
+    if(!isTwo&&OCR_RETURN.test(line)&&stops.length>=2){flush();label='Route '+(sections.length+1)+' (Return)';return;}
+    var lower=line.toLowerCase(),times=ocrTimes(line);
+    if(!service&&!times.length&&OCR_SERVICE.some(function(k){return lower.indexOf(k)>=0;})&&lower.indexOf('time')<0){service=rawLine.trim().slice(0,48);return;}
+    if(!times.length&&OCR_NOISE.test(line))return;
+    if(times.length>=2){
+      var pairs=ocrSplitRow(line,times);
+      if(isTwo&&pairs.length===2){twoRows++;left.push(pairs[0]);right.push(pairs[1]);}
+      else if(pairs.length){reconcile();pairs.forEach(function(x){stops.push(x);});}
+      else if(!isTwo){times.forEach(function(m){var t=ocrTimeInContext(m[0],line);if(t)pending.push(t);});reconcile();}
+    }else if(times.length===1){
+      var m=times[0],t=ocrTimeInContext(m[0],line);
+      var name=ocrNameFrom(line.slice(0,m.index)+' '+line.slice(m.index+m[0].length));
+      if(ocrHasName(name)){
+        if(isTwo&&left.length&&right.length)left.push({rawName:name,time:t});
+        else{reconcile();stops.push({rawName:name,time:t});}
+      }else if(!isTwo&&t){
+        var untimed=stops.filter(function(s){return !s.time;}).length;
+        if(stops.length&&!stops[stops.length-1].time&&untimed===1)stops[stops.length-1].time=t;
+        else if(untimed>0){pending.push(t);if(pending.length===untimed)reconcile();}
+      }
+    }else{
+      var cleaned=ocrNameFrom(line);
+      if(!isTwo&&/\p{L}/u.test(cleaned)&&cleaned.length>=2&&cleaned.length<=36&&lower.indexOf('time')<0&&lower.indexOf('route')<0&&!OCR_RETURN.test(cleaned)&&!OCR_NOISE.test(cleaned)){reconcile();stops.push({rawName:cleaned,time:''});}
+    }
+  });
+  function draft(l,s){return {label:l,service:service,contact:phone,stops:ocrUnique(s)};}
+  if(isTwo&&twoRows>=2){
+    var out=[];if(left.length>=2)out.push(draft('Route 1 (Column 1)',left));if(right.length>=2)out.push(draft('Route 2 (Column 2)',right));
+    if(out.length)return out;
+  }
+  flush();
+  return sections.map(function(s,i){return draft(s.label||'Route '+(i+1),s.stops);});
+}
+function ocrMatchPlace(raw){
+  function find(text){
+    var n=dupKey(text);if(n.length<2)return null;
+    var best=null,bestScore=0,threshold=0.8,exact=null;
+    (data.places||[]).some(function(p){
+      var names=[p.id,(p.name||{}).en,(p.name||{}).hi,(p.name||{}).pa].concat(p.aliases||[]);
+      return names.some(function(x,i){var k=dupKey(x);if(k&&k===n){exact=p;return true;}
+        if(i&&k.length>=3&&1-Math.abs(n.length-k.length)/Math.max(n.length,k.length)>=0.74){var sim=dupSimilarity(n,k);if(sim>bestScore){bestScore=sim;best=p;threshold=n.length>=6&&k.length>=6?0.74:0.8;}}
+        return false;});
+    });
+    return exact||(bestScore>=threshold?best:null);
+  }
+  return find(raw)||(hasIndicText(raw)?find(romanizeName(raw)):null);
+}
+// The route editor's form of a scanned stop: an existing Place ID, or the names for a new Place.
+function ocrStopValue(s){
+  if(s.place)return s.place;
+  var names={en:romanizeName(s.rawName)},lang=detectPlaceLanguage(s.rawName);
+  if(lang!=='en')names[lang]=s.rawName;
+  return names;
+}
+function ocrOpenEditor(i){
+  var d=photoState.routes&&photoState.routes[i];if(!d||d.stops.length<2){toast('This route needs at least two stops.');return;}
+  var first=d.stops[0],last=d.stops[d.stops.length-1];
+  var draft={from:ocrStopValue(first),to:ocrStopValue(last),stops:d.stops.slice(1,-1).map(function(s){return {place:ocrStopValue(s),time:s.time};})};
+  if(first.time)draft.time=first.time;if(last.time)draft.arrive=last.time;if(d.service)draft.service=d.service;if(d.contact)draft.contact=d.contact;
+  tab='routes';editing={type:'route',index:-1,draft:draft};render();
+}
+function ocrDuplicateNote(d){
+  var ids=d.stops.filter(function(s){return s.place;});if(ids.length<2)return '';
+  var route={id:'scanned_preview',from:ids[0].place,to:ids[ids.length-1].place,time:ids[0].time,arrive:ids[ids.length-1].time,service:d.service,contact:d.contact,stops:ids.slice(1,-1).map(function(s){return {place:s.place,time:s.time};})};
+  var hits=dupMatchesFor(route,3);
+  return hits.length?'<div class="alert warn"><b>Similar routes already exist:</b><br>'+hits.map(function(c){return DUP_LABEL[c.category]+' ('+c.score+'%) · '+esc(dupPlaceName(c.b.from))+' → '+esc(dupPlaceName(c.b.to))+(c.b.time?' · '+esc(fmtTime(c.b.time)):'');}).join('<br>')+'</div>':'';
+}
+function ocrLoadLibrary(){
+  if(window.Tesseract)return Promise.resolve();
+  return new Promise(function(resolve,reject){
+    var el=document.createElement('script');el.src=OCR_LIB;el.crossOrigin='anonymous';
+    el.onload=function(){resolve();};el.onerror=function(){el.remove();reject(new Error('Could not load the text reader. Check the internet connection and try again.'));};
+    document.head.appendChild(el);
+  });
+}
+// Crop, enlarge small photos and boost contrast before reading, like the app does.
+function ocrPrepare(img,crop){
+  var c=crop||{x:0,y:0,w:1,h:1},sx=c.x*img.width,sy=c.y*img.height,sw=c.w*img.width,sh=c.h*img.height;
+  var longest=Math.max(sw,sh),scale=longest<1200?Math.min(1600/longest,2.2):longest>2400?2400/longest:1;
+  var canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(sw*scale));canvas.height=Math.max(1,Math.round(sh*scale));
+  var g=canvas.getContext('2d');g.filter='grayscale(1) contrast(1.28)';g.drawImage(img,sx,sy,sw,sh,0,0,canvas.width,canvas.height);
+  return canvas;
+}
+function ocrStatus(text){photoState.status=text;var el=document.getElementById('ocrStatus');if(el)el.textContent=text;}
+async function ocrScan(){
+  if(!photoState.image||photoState.busy)return;
+  photoState.busy=true;photoState.error='';photoState.routes=null;photoState.status='Loading the text reader…';render();
+  var worker=null;
+  try{
+    await ocrLoadLibrary();
+    worker=await Tesseract.createWorker(['hin','eng','pan'],1,{logger:function(m){ocrStatus(m.status+(m.progress?' '+Math.round(m.progress*100)+'%':''));}});
+    var result=await worker.recognize(ocrPrepare(photoState.image,photoState.crop));
+    photoState.raw=String(result.data.text||'').trim();
+    if(!photoState.raw)throw new Error('No readable text found. Crop closer to the table and try again.');
+    photoState.routes=ocrParseRoutes(photoState.raw.split('\n'));
+    photoState.routes.forEach(function(r){r.stops.forEach(function(s){var p=ocrMatchPlace(s.rawName);s.place=p?p.id:'';});});
+  }catch(err){photoState.error=String(err&&err.message||err);}
+  finally{if(worker)try{await worker.terminate();}catch(e){}photoState.busy=false;photoState.status='';if(tab==='photoRoute'&&!editing)render();}
+}
+function ocrSetImage(file){
+  if(!file||!/^image\//.test(file.type)){toast('Choose a photo.');return;}
+  var url=URL.createObjectURL(file),img=new Image();
+  img.onload=function(){URL.revokeObjectURL(url);photoState={image:img,crop:null,busy:false,status:'',routes:null,raw:'',error:''};render();};
+  img.onerror=function(){URL.revokeObjectURL(url);toast('This photo could not be opened.');};
+  img.src=url;
+}
+function ocrRotate(){
+  var img=photoState.image;if(!img)return;
+  var c=document.createElement('canvas');c.width=img.height;c.height=img.width;
+  var g=c.getContext('2d');g.translate(c.width,0);g.rotate(Math.PI/2);g.drawImage(img,0,0);
+  photoState.image=c;photoState.crop=null;photoState.routes=null;render();
+}
+// Draw the photo and let the admin drag a box around the timetable.
+function ocrDrawPreview(){
+  var cv=document.getElementById('ocrCanvas'),img=photoState.image;if(!cv||!img)return;
+  var scale=Math.min(1,900/img.width);cv.width=Math.round(img.width*scale);cv.height=Math.round(img.height*scale);
+  var g=cv.getContext('2d');
+  function paint(){
+    g.drawImage(img,0,0,cv.width,cv.height);var c=photoState.crop;if(!c)return;
+    g.strokeStyle='#d32f2f';g.lineWidth=3;g.strokeRect(c.x*cv.width,c.y*cv.height,c.w*cv.width,c.h*cv.height);
+  }
+  var start=null;
+  function at(e){var r=cv.getBoundingClientRect();return {x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))};}
+  cv.onpointerdown=function(e){start=at(e);cv.setPointerCapture(e.pointerId);};
+  cv.onpointermove=function(e){if(!start)return;var p=at(e);photoState.crop={x:Math.min(start.x,p.x),y:Math.min(start.y,p.y),w:Math.abs(p.x-start.x),h:Math.abs(p.y-start.y)};paint();};
+  cv.onpointerup=function(){start=null;var c=photoState.crop;if(c&&(c.w<0.03||c.h<0.03))photoState.crop=null;paint();};
+  paint();
+}
+document.addEventListener('change',function(e){if(e.target&&e.target.id==='ocrFile')ocrSetImage(e.target.files[0]);});
+function viewPhotoRoute(){
+  if(!data)return '<div class="card"><p class="muted">Loading routes…</p></div>';
+  var s=photoState;
+  var html='<div class="bus-page-head"><div><h2>Photo to Route</h2><p class="muted">Read a timetable photo (Hindi, English or Punjabi), check the stops, then open the result in the route editor. Nothing is saved until you save the route there.</p></div></div>';
+  html+='<div class="card"><input type="file" id="ocrFile" accept="image/*">';
+  if(s.image)html+='<p class="muted">Drag on the photo to select only the timetable (optional).</p><canvas id="ocrCanvas" style="max-width:100%;touch-action:none;cursor:crosshair"></canvas>'+
+    '<div class="toolbar"><button class="btn" data-act="ocr-rotate">Rotate</button><button class="btn" data-act="ocr-uncrop">Use whole photo</button><button class="btn primary" data-act="ocr-scan"'+(s.busy?' disabled':'')+'>'+(s.busy?'Reading…':'Read photo')+'</button></div>';
+  html+=(s.busy?'<p id="ocrStatus" class="muted">'+esc(s.status)+'</p>':'')+(s.error?'<div class="alert err">'+esc(s.error)+'</div>':'')+'</div>';
+  if(s.routes){
+    if(!s.routes.length)html+='<div class="card"><p class="muted">Text was read, but stops and times could not be separated. Crop closer to the table and try again.</p></div>';
+    html+=s.routes.map(function(r,i){
+      return '<div class="card ocr-route"><h3>'+esc(r.label)+(r.service?' · '+esc(r.service):'')+'</h3>'+ocrDuplicateNote(r)+'<ol>'+r.stops.map(function(st){
+        return '<li>'+(st.place?'<b>'+esc(dupPlaceName(st.place))+'</b>':'<b>'+esc(romanizeName(st.rawName))+'</b> <span class="badge amber">New</span>')+' <span class="muted">'+esc(st.rawName)+'</span> · '+esc(st.time?fmtTime(st.time):'no time')+'</li>';
+      }).join('')+'</ol><button class="btn primary" data-act="ocr-open" data-i="'+i+'">Open in route editor</button></div>';
+    }).join('');
+    html+='<details class="card"><summary>Text read from the photo</summary><pre style="white-space:pre-wrap">'+esc(s.raw)+'</pre></details>';
+  }
+  return html;
 }
 function viewSyncErrors() {
   var sm = syncMonitorState;
@@ -2956,7 +3197,8 @@ function placeOptions(sel) {
   }).join('');
 }
 function routePlaceFields(prefix, placeId) {
-  var place=placeId?placeById(placeId):null,names=place&&place.name?place.name:{};
+  var fresh=placeId&&typeof placeId==='object'?placeId:null;if(fresh)placeId='';
+  var place=placeId?placeById(placeId):null,names=fresh||(place&&place.name?place.name:{});
   function field(lang,label){return '<input aria-label="'+label+'" placeholder="'+label+'" autocomplete="off" data-route-name="'+esc(prefix)+'" data-lang="'+lang+'" data-autofilled="'+(lang!=='en'?'true':'false')+'" value="'+esc(names[lang]||'')+'">';}
   return '<div class="edplace"><input type="hidden" data-route-id="'+esc(prefix)+'" value="'+esc(placeId||'')+'">'+field('en','English')+field('hi','हिंदी')+field('pa','ਪੰਜਾਬੀ')+'</div>';
 }
@@ -4414,6 +4656,10 @@ document.addEventListener('click', async function (e) {
     }
 
     // ---- routes ----
+    else if (act === 'ocr-scan') { ocrScan(); }
+    else if (act === 'ocr-rotate') { ocrRotate(); }
+    else if (act === 'ocr-uncrop') { photoState.crop=null; render(); }
+    else if (act === 'ocr-open') { ocrOpenEditor(i); }
     else if (act === 'dup-scan') { dupState.results=dupScanAll(dupState.reverse); render(); }
     else if (act === 'dup-reverse') { dupState.reverse=!dupState.reverse; dupState.filter='all'; dupState.results=dupScanAll(dupState.reverse); render(); }
     else if (act === 'dup-filter') { dupState.filter=b.getAttribute('data-f'); render(); }
