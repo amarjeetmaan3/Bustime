@@ -2140,6 +2140,8 @@ async function mergeApprovedRouteSubmissions() {
       sub.reviewed_data = Object.assign({}, rd, { _bustime_route_deleted:true });
       return;
     }
+    // Already published (by this panel or the Admin app): a later edit or delete must stand.
+    if(sub.route_id && rd._bustime_publish_pending === false) return;
     var route=null;
     if(rd.version===1&&rd.route&&typeof rd.route==='object'){
       (Array.isArray(rd.places)?rd.places:[]).forEach(mergeApprovedPlaceRecord);
@@ -3311,7 +3313,8 @@ function viewBusRequests() {
   var rows=subs.map(function(x,i){return {s:x,index:i};}).filter(function(x){return x.s.status===reviewStatus;});
   if(!rows.length) return html+'<div class="card"><h2>No '+esc(reviewStatus)+' route requests</h2><p class="muted">There are no submissions in this status right now.</p></div>'+adminPagerHtml('review',reviewPage,reviewTotal);
   return html+rows.map(function(x){
-    var r=x.s, from=r.from_text||pname(placeById(r.from_id))||r.from_id||'Missing start', to=r.to_text||pname(placeById(r.to_id))||r.to_id||'Missing destination';
+    var r=x.s, draft=isOpenRequest(r)&&r.reviewed_data||{}, view=Object.assign({},r,{from_text:draft.from||r.from_text,to_text:draft.to||r.to_text,start_time:draft.start||r.start_time,service_name:draft.service||r.service_name,stops:Array.isArray(draft.stops)&&draft.stops.length?draft.stops:r.stops});
+    r=view; var from=r.from_text||pname(placeById(r.from_id))||r.from_id||'Missing start', to=r.to_text||pname(placeById(r.to_id))||r.to_id||'Missing destination';
     var detailKey='bus-sub-'+x.index;
     var routeDeleted=isRouteDeletedSubmission(r);
     var stopDetails=(r.stops||[]).map(function(st){return '<div class="stoprow"><span class="grow">'+esc(st.name||pname(placeById(st.place))||st.place||'Unnamed stop')+'</span><span class="route-time">'+esc(st.time||'Time unknown')+'</span></div>';}).join('')||'<p class="muted">No intermediate stops included.</p>';
@@ -3319,12 +3322,15 @@ function viewBusRequests() {
       ? '<span class="badge amber">Route already deleted</span>'
       : (r.status==='pending'?'<button class="btn primary" data-act="sb-approve" data-i="'+x.index+'">Open review</button><button class="btn danger" data-act="sb-reject" data-i="'+x.index+'">Reject</button>':r.status==='reviewed'?'<span class="badge">Reviewed</span><button class="btn primary" data-act="sb-approve" data-i="'+x.index+'">Open review</button><button class="btn" data-act="sb-status-pending" data-i="'+x.index+'">Move to Pending</button>':r.status==='deleted'?'<span class="badge gray">Deleted</span><button class="btn" data-act="sb-status-pending" data-i="'+x.index+'">Restore</button>':'<span class="badge">'+esc(r.status==='approved'?'Approved':'Rejected')+'</span><button class="btn" data-act="sb-status-pending" data-i="'+x.index+'">Move to Pending</button>');
     var deletedNotice=routeDeleted?'<div class="alert warn"><b>This route has already been deleted.</b><br>This request is kept for history. It cannot be approved or published to recreate the deleted route.</div>':'';
-    return '<div class="card request-card" data-sub="'+x.index+'" data-request-card="'+detailKey+'" style="padding:7px 12px;margin-bottom:5px"><div class="request-row"><div class="request-title" title="'+esc(from+' → '+to)+'">'+esc(from)+' → '+esc(to)+'</div><div class="request-summary">'+esc(r.service_name||'Service not provided')+' · '+esc(r.start_time||'Time unknown')+'</div><div class="request-summary">Submitted '+esc(fmtDateTimeIST(r.created_at))+' · '+esc(r.phone||'No phone')+' · '+esc(r.status)+'</div><div class="request-actions" style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap"><button class="btn sm" data-act="community-toggle-details" data-detail="'+detailKey+'">Details ▾</button>'+routeActions+'<button class="btn danger" data-act="sb-delete" data-i="'+x.index+'">'+(r.status==='deleted'?'Delete permanently':'Delete')+'</button></div></div><div class="request-details">'+deletedNotice+'<div class="row2"><div><label>Service</label><div>'+esc(r.service_name||'Not provided')+'</div></div><div><label>Departure</label><div><b>'+esc(r.start_time||'Not provided')+'</b></div></div></div><label>Stops and timings</label>'+stopDetails+'</div></div>';
+    return '<div class="card request-card" data-sub="'+x.index+'" data-request-card="'+detailKey+'" style="padding:7px 12px;margin-bottom:5px"><div class="request-row"><div class="request-title" title="'+esc(from+' → '+to)+'">'+esc(from)+' → '+esc(to)+draftBadge(r)+'</div><div class="request-summary">'+esc(r.service_name||'Service not provided')+' · '+esc(r.start_time||'Time unknown')+'</div><div class="request-summary">Submitted '+esc(fmtDateTimeIST(r.created_at))+' · '+esc(r.phone||'No phone')+' · '+esc(r.status)+'</div><div class="request-actions" style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap"><button class="btn sm" data-act="community-toggle-details" data-detail="'+detailKey+'">Details ▾</button>'+routeActions+'<button class="btn danger" data-act="sb-delete" data-i="'+x.index+'">'+(r.status==='deleted'?'Delete permanently':'Delete')+'</button></div></div><div class="request-details">'+deletedNotice+'<div class="row2"><div><label>Service</label><div>'+esc(r.service_name||'Not provided')+'</div></div><div><label>Departure</label><div><b>'+esc(r.start_time||'Not provided')+'</b></div></div></div><label>Stops and timings</label>'+stopDetails+'</div></div>';
   }).join('')+adminPagerHtml('review',reviewPage,reviewTotal);
 }
 // Same delete flow as the Admin app: Delete moves to the Deleted tab; only "Delete permanently" removes the row.
 function deleteButton(x){return '<button class="btn danger" data-act="community-delete" data-kind="'+x._kind+'" data-id="'+esc(x.id)+'">Delete</button>';}
 function deletedActions(x){return '<button class="btn" data-act="community-restore" data-kind="'+x._kind+'" data-id="'+esc(x.id)+'">Restore</button><button class="btn danger" data-act="community-delete" data-kind="'+x._kind+'" data-id="'+esc(x.id)+'">Delete permanently</button>';}
+function isOpenRequest(x){return x.status==='pending'||x.status==='reviewed';}
+function withReviewDraft(x){var d=x&&x.reviewed_data;return d&&typeof d==='object'&&isOpenRequest(x)?Object.assign({},x,d,{id:x.id,status:x.status,reviewed_data:d}):x;}
+function draftBadge(x){return isOpenRequest(x)&&x.reviewed_data?' <span class="badge amber">Reviewed draft saved</span>':'';}
 function publishPendingWarning(x){var r=x&&x.reviewed_data;return r&&String(r._bustime_publish_pending)==='true'&&!r._bustime_published_version?'\n\nWarning: this approved change is not published yet.':'';}
 function viewCommunity(mode) {
   if (!sbToken) return viewSupabaseSignIn();
@@ -3361,8 +3367,8 @@ function viewCommunity(mode) {
   if (communityStatus==='deleted' && Number(selectedCounts.deleted)) html += '<div class="toolbar"><span class="grow muted">Restore an item, or delete it permanently from the database.</span><button class="btn danger" data-act="community-empty" data-kind="'+esc(countKey)+'">Empty Deleted ('+Number(selectedCounts.deleted)+')</button></div>';
   var filtered = scoped.filter(function(x){ return x.status === communityStatus; });
   if (!filtered.length) html += '<div class="card"><p class="muted">No '+esc(communityStatus)+' requests match this filter.</p></div>';
-  filtered.forEach(function(x){
-    var details = '';
+  filtered.forEach(function(raw){
+    var x = withReviewDraft(raw), details = '';
     if (x._kind === 'corrections') {
       if (x.request_type === 'route_edit') {
         function stopListHtml(items, proposed) {
@@ -3389,7 +3395,7 @@ function viewCommunity(mode) {
          ? '<p><b>Data deletion request</b> · Reference: '+esc(x.related_route||'-')+'</p><p>'+esc(x.message)+'</p><p class="muted">Requester contact: '+esc(x.contact||'-')+'</p>'
          : '<p><b>'+esc(x.category)+'</b> · Route '+esc(x.related_route||'-')+'</p><p>'+esc(x.message)+'</p><p class="muted">Contact: '+esc(x.contact||'-')+'</p>';
     }
-    var actions = x.status==='deleted' ? deletedActions(x) : x._kind==='feedback' ? (x.status==='pending' ? '<button class="btn primary" data-act="feedback-seen" data-id="'+esc(x.id)+'">Mark Seen</button>' : x.status==='reviewed' ? '<button class="btn" data-act="feedback-unseen" data-id="'+esc(x.id)+'">Mark Unseen</button>' : (x.status==='approved'||x.status==='rejected') ? '<button class="btn primary" data-act="feedback-seen" data-id="'+esc(x.id)+'">Mark Seen</button>' : '<span class="badge gray">'+esc(x.status||'Unknown')+'</span>') + deleteButton(x) : ((x.status==='pending' ? '<button class="btn primary" data-act="community-open" data-kind="'+x._kind+'" data-id="'+esc(x.id)+'">Open review</button><button class="btn danger" data-act="community-reject" data-kind="'+x._kind+'" data-id="'+esc(x.id)+'">Reject</button>' : (x.status==='rejected' ? '<span class="badge gray">Rejected</span>' : x.status==='reviewed' ? '<span class="badge green">Seen</span>' : '<span class="badge green">Approved</span>')) + deleteButton(x));
+    var actions = x.status==='deleted' ? deletedActions(x) : x._kind==='feedback' ? (x.status==='pending' ? '<button class="btn primary" data-act="feedback-seen" data-id="'+esc(x.id)+'">Mark Seen</button>' : x.status==='reviewed' ? '<button class="btn" data-act="feedback-unseen" data-id="'+esc(x.id)+'">Mark Unseen</button>' : (x.status==='approved'||x.status==='rejected') ? '<button class="btn primary" data-act="feedback-seen" data-id="'+esc(x.id)+'">Mark Seen</button>' : '<span class="badge gray">'+esc(x.status||'Unknown')+'</span>') + deleteButton(x) : ((isOpenRequest(x) ? (x.status==='reviewed'?'<span class="badge green">Seen</span>':'')+'<button class="btn primary" data-act="community-open" data-kind="'+x._kind+'" data-id="'+esc(x.id)+'">Open review</button><button class="btn danger" data-act="community-reject" data-kind="'+x._kind+'" data-id="'+esc(x.id)+'">Reject</button>' : (x.status==='rejected' ? '<span class="badge gray">Rejected</span>' : '<span class="badge green">Approved</span>') + '<button class="btn" data-act="community-restore" data-kind="'+x._kind+'" data-id="'+esc(x.id)+'">Move to Pending</button>') + deleteButton(x));
     var correctionRoute=x._kind==='corrections'?(data.routes||[]).find(function(r){return String(r.id)===String(x.route_id);}):null;
     var correctionRouteName=correctionRoute?(pname(placeById(correctionRoute.from))+' → '+pname(placeById(correctionRoute.to))):'';
     var isDataDeletion=x._kind==='feedback'&&String(x.category||'').toLowerCase()==='delete my data';
@@ -3397,7 +3403,7 @@ function viewCommunity(mode) {
     var summary=x._kind==='corrections'?(x.request_type==='route_edit'?'Full route edit':x.request_type==='missing_stop'?'Missing stop: '+String(x.missing_place_name||'name pending'):x.request_type==='correct_time'?'Timing correction: '+String(x.corrected_time||'time pending'):String(x.notes||'')):(x._kind==='busSubmissions'?[x.service_name||x.operator_name,Array.isArray(x.bus_types)?x.bus_types.join(', '):'',x.location].filter(Boolean).join(' · '):String(x.category||'')+' '+String(x.message||'')).trim();
     var cardMeta=(x.created_at?fmtDateTimeIST(x.created_at)+' · ':'')+'ID '+x.id;
     var detailKey=String(x._kind)+'-'+String(x.id);
-    html += '<div class="card request-card" data-request-card="'+esc(detailKey)+'" style="padding:7px 12px;margin-bottom:5px"><div class="request-row"><div class="request-title" title="'+esc(cardTitle)+'">'+esc(cardTitle)+'</div><div class="request-summary" title="'+esc(summary||'')+'">'+esc(summary||'No summary')+'</div><div class="request-summary">'+esc(cardMeta)+'</div><div class="request-actions" style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap"><button class="btn sm" data-act="community-toggle-details" data-detail="'+esc(detailKey)+'">Details ▾</button>'+actions+'</div></div><div class="request-details">'+details+'</div></div>';
+    html += '<div class="card request-card" data-request-card="'+esc(detailKey)+'" style="padding:7px 12px;margin-bottom:5px"><div class="request-row"><div class="request-title" title="'+esc(cardTitle)+'">'+esc(cardTitle)+draftBadge(x)+'</div><div class="request-summary" title="'+esc(summary||'')+'">'+esc(summary||'No summary')+'</div><div class="request-summary">'+esc(cardMeta)+'</div><div class="request-actions" style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap"><button class="btn sm" data-act="community-toggle-details" data-detail="'+esc(detailKey)+'">Details ▾</button>'+actions+'</div></div><div class="request-details">'+details+'</div></div>';
   });
   if (mode !== 'busDirectory') html += adminPagerHtml('community',communityPage,communityPageTotals[countKey]||0);
   }
@@ -3433,6 +3439,15 @@ function viewReview() {
     '<div class="bus-route-stat"><div class="iconbox">B</div><div><strong>'+pendingBus+'</strong><span>Pending Add Bus submissions</span><button class="btn sm" data-act="tab" data-t="addBus">Open Add Bus →</button></div></div>'+
     '<div class="bus-route-stat"><div class="iconbox">✉</div><div><strong>'+pendingFeedback+'</strong><span>Pending feedback</span><button class="btn sm" data-act="tab" data-t="feedbackReview">Open feedback →</button></div></div>'+
     '</div><div class="card"><h2>How requests are organized</h2><p class="muted">Bus route submissions, route corrections, feedback, and Add Bus operator submissions are reviewed here. Book Bus remains an information and contact feature, not a booking queue.</p></div>';
+}
+// Same duplicate rule as the Admin app: one listing per service + phone + location.
+async function addBusOperatorIfMissing(x){
+  var service=String(x.service_name||x.operator_name||'').trim(),location=String(x.location||'').trim(),phone=String(x.phone||'').replace(/\D/g,'');
+  var rows=await sbFetch('/rest/v1/bus_operators?select=service_name,operator_name,phone,location&limit=1000');
+  var same=function(a,b){return String(a||'').trim().toLowerCase()===b.toLowerCase();};
+  if((rows||[]).some(function(o){return same(o.service_name||o.operator_name,service)&&same(o.location,location)&&String(o.phone||'').replace(/\D/g,'')===phone;}))return false;
+  await sbFetch('/rest/v1/bus_operators',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify({operator_name:service,service_name:service,bus_types:Array.isArray(x.bus_types)?x.bus_types:[],location:location||null,phone:phone,whatsapp:String(x.whatsapp||'').replace(/\D/g,'')||null,details:x.details||null,active:true})});
+  return true;
 }
 function communityTable(kind, record) {
   if(kind==='corrections')return 'correction_submissions';
@@ -4513,11 +4528,11 @@ document.addEventListener('click', async function (e) {
     }
     else if (act === 'community-open') {
       var okind=b.getAttribute('data-kind'),oid=b.getAttribute('data-id'),orec=(community[okind]||[]).find(function(x){return x.id===oid;});
-      if(!orec||orec.status!=='pending'){toast('Only pending requests can be opened. Refresh the list.');return;} showCommunityEditor(okind,orec);return;
+      if(!orec||!isOpenRequest(orec)){toast('Only pending requests can be opened. Refresh the list.');return;} showCommunityEditor(okind,orec);return;
     }
     else if (act === 'community-save-draft' || act === 'community-approve-reviewed') {
       var rk=b.getAttribute('data-kind'),rid=b.getAttribute('data-id'),orig=(community[rk]||[]).find(function(x){return x.id===rid;}),rt=communityTable(rk,orig);
-      if(!orig||orig.status!=='pending'||!communityReviewEditor||communityReviewEditor.record.id!==rid){toast('Request is no longer pending. Refresh and reopen it.');return;}
+      if(!orig||!isOpenRequest(orig)||!communityReviewEditor||communityReviewEditor.record.id!==rid){toast('Request is no longer pending. Refresh and reopen it.');return;}
       if(act==='community-approve-reviewed'&&edBlockIfProblems())return;
       var rv=communityEditorValues(),merged=Object.assign({},orig,rv),stamp=new Date().toISOString();
       if(act==='community-save-draft'){await sbFetch('/rest/v1/'+rt+'?id=eq.'+encodeURIComponent(rid),{method:'PATCH',headers:{Prefer:'return=minimal'},body:JSON.stringify({reviewed_data:rv,reviewed_at:stamp})});orig.reviewed_data=rv;orig.reviewed_at=stamp;communityReviewEditor.record.reviewed_data=rv;toast('Reviewed draft saved. Request remains pending; original is unchanged.');render();return;}
@@ -4526,7 +4541,7 @@ document.addEventListener('click', async function (e) {
       if(rk==='corrections')applyApprovedCorrection(merged);
       if(rk==='busSubmissions'){
         if(!(merged.service_name||merged.operator_name)||!merged.location||!Array.isArray(merged.bus_types)||!merged.bus_types.length||!merged.phone){toast('Service name, bus types, operating location and phone are required.');return;}
-        await sbFetch('/rest/v1/bus_operators',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify({operator_name:merged.service_name||merged.operator_name,service_name:merged.service_name||merged.operator_name,bus_types:Array.isArray(merged.bus_types)?merged.bus_types:[],location:merged.location||null,phone:String(merged.phone).replace(/\D/g,''),whatsapp:String(merged.whatsapp||'').replace(/\D/g,'')||null,details:merged.details||null,active:true})});
+        await addBusOperatorIfMissing(merged);
       }
       var durableReviewed=Object.assign({},merged);
       if(rk==='corrections')durableReviewed._bustime_publish_pending=true;
@@ -4547,13 +4562,13 @@ document.addEventListener('click', async function (e) {
     else if (act === 'community-reject' || act === 'community-approve') {
       var kind = b.getAttribute('data-kind'), cid = b.getAttribute('data-id');
       var listKey = kind, record = (community[listKey] || []).find(function(x){return x.id===cid;}), table = communityTable(kind,record);
-      if (!record || record.status !== 'pending') { toast('This request is no longer pending. Refresh the list.'); return; }
+      if (!record || !isOpenRequest(record)) { toast('This request is no longer pending. Refresh the list.'); return; }
       if (kind === 'feedback') { toast('Feedback is read-only. Use Mark Seen to acknowledge it.'); return; }
       if (act === 'community-approve') {
         if (kind === 'corrections') applyApprovedCorrection(record);
         if (kind === 'busSubmissions') {
           if (!(record.service_name||record.operator_name) || !record.location || !Array.isArray(record.bus_types) || !record.bus_types.length || !record.phone) { toast('Service name, bus types, operating location and phone are required.'); return; }
-          await sbFetch('/rest/v1/bus_operators', { method:'POST', headers:{Prefer:'return=minimal'}, body:JSON.stringify({operator_name:record.service_name||record.operator_name,service_name:record.service_name||record.operator_name,bus_types:record.bus_types,location:record.location,phone:String(record.phone).replace(/\D/g,''),whatsapp:String(record.whatsapp||'').replace(/\D/g,'')||null,details:record.details||null,active:true}) });
+          await addBusOperatorIfMissing(record);
         }
       } else if (!confirm('Reject this request?')) return;
       var approvalStamp=new Date().toISOString();
@@ -4572,7 +4587,7 @@ document.addEventListener('click', async function (e) {
       var rowUrl='/rest/v1/'+dtable+'?id=eq.'+encodeURIComponent(did), done;
       if (act === 'community-restore') {
         await sbFetch(rowUrl,{method:'PATCH',headers:{Prefer:'return=minimal'},body:JSON.stringify({status:'pending',reviewed_at:null})});
-        done='Restored to Pending.';
+        done=drec.status==='deleted'?'Restored to Pending.':'Moved to Pending.';
       } else if (drec.status === 'deleted') {
         if (!confirm('Permanently delete this request from the database? This cannot be undone.'+publishPendingWarning(drec))) return;
         await sbFetch(rowUrl,{method:'DELETE',headers:{Prefer:'return=minimal'}});
