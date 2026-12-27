@@ -1598,7 +1598,7 @@ var NAV = [
 ];
 var TITLES = {
   dashboard:'Dashboard', analytics:'Analytics & Stats', bus:'Bus', places:'Bus · Places',
-  routes:'Bus · Routes', busRequests:'Review Center · Add Route / Pending Bus Route', addBus:'Bus · Add Your Bus', busDirectory:'Bus · Operator Directory',
+  routes:'Bus · Routes', duplicates:'Bus · Duplicate Scanner', busRequests:'Review Center · Add Route / Pending Bus Route', addBus:'Bus · Add Your Bus', busDirectory:'Bus · Operator Directory',
   corrections:'Review Center · Route Corrections', feedbackReview:'Review Center · Feedback',
   review:'Review Center', content:'App Text & Warnings', advertisement:'Advertisement', settings:'Settings', history:'History', errors:'Sync Errors', recycleBin:'Recycle Bin'
 };
@@ -1634,7 +1634,7 @@ function ensureRoutePlace(prefix){
  if(!unchanged&&!exact&&spelled)exact=findByEnglish(spelled);
  var place=unchanged?preferred:exact,created=false;
  if(spelled&&!(place&&place.name&&place.name.en))names.en=spelled;
- if(!place){place={id:makeId('place_',primary,function(candidate){return !!placeById(candidate);}),kind:'place',name:{},aliases:[]};data.places.push(place);created=true;}
+ if(!place){place={id:makeId('place_',names.en||primary,function(candidate){return !!placeById(candidate);}),kind:'place',name:{},aliases:[]};data.places.push(place);created=true;}
  place.name=place.name||{};
  if(created||unchanged)['en','hi','pa'].forEach(function(code){if(names[code])place.name[code]=names[code];});
  if(idEl)idEl.value=place.id;
@@ -2496,9 +2496,9 @@ function render() {
       (counts[n[0]] != null ? '<span class="count">' + counts[n[0]] + '</span>' : '') + '</button>';
   }).join('');
   refreshChrome();
-  var dataTabs = ['dashboard','bus','places','routes'];
+  var dataTabs = ['dashboard','bus','places','routes','duplicates'];
   var views = { dashboard:viewDashboard, analytics:viewAnalytics, bus:viewPlaces,
-    places:viewPlaces, routes:viewRoutes,
+    places:viewPlaces, routes:viewRoutes, duplicates:viewDuplicates,
     busRequests:viewBusRequests, busDirectory:function(){return viewCommunity('busDirectory');},
     addBus:function(){return viewCommunity('bus');},
     corrections:function(){return viewCommunity('corrections');}, feedbackReview:function(){return viewCommunity('feedback');}, review:viewReview, content:viewContentSettings, advertisement:viewAdvertisement, settings:viewSettings, history:viewHistory, errors:viewSyncErrors, recycleBin:viewRecycleBin };
@@ -2523,12 +2523,150 @@ function refreshWorkspaceNav() {
   if (['review','busRequests','addBus','corrections','feedbackReview'].indexOf(tab) >= 0) {
     items = [['review','Overview'],['busRequests','Add Route / Pending Bus Route'],['corrections','Route Corrections'],['feedbackReview','Feedback'],['addBus','Book Bus / Add Your Bus']];
     active = tab;
-  } else if (['bus','places','routes','busDirectory'].indexOf(tab) >= 0) {
-    items = [['places','Places & Bus Stands'],['routes','Bus Routes'],['busDirectory','Operator Directory']];
-    active = ['places','routes','busDirectory'].indexOf(tab) >= 0 ? tab : 'bus';
+  } else if (['bus','places','routes','duplicates','busDirectory'].indexOf(tab) >= 0) {
+    items = [['places','Places & Bus Stands'],['routes','Bus Routes'],['duplicates','Duplicate Scanner'],['busDirectory','Operator Directory']];
+    active = ['places','routes','duplicates','busDirectory'].indexOf(tab) >= 0 ? tab : 'bus';
   }
   host.innerHTML = items.length ? workspaceTabs(items,active) : '';
   host.style.display = items.length ? 'flex' : 'none';
+}
+// ============ Duplicate Scanner (same scoring as the Admin app's RouteSimilarityEngine) ============
+var DUP_LABEL={exact:'Exact Duplicate',likely:'Likely Duplicate',similar:'Similar Route',reverse:'Reverse Pair'};
+var DUP_PRIORITY={exact:4,likely:3,similar:2,reverse:1};
+var DUP_IGNORE_KEY='bustime_dup_ignored';
+var dupState={results:null,filter:'all',reverse:false};
+function dupKey(v){return String(v||'').trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'');}
+function dupPairKey(a,b){return a<=b?a+'::'+b:b+'::'+a;}
+function dupMinutes(t){t=String(t||'').trim();return TIME_RE.test(t)?Number(t.slice(0,2))*60+Number(t.slice(3)):null;}
+function dupClockDiff(a,b){var d=Math.abs(a-b);return Math.min(d,1440-d);}
+function dupLevenshtein(a,b){var prev=[],i,j;for(j=0;j<=b.length;j++)prev[j]=j;for(i=1;i<=a.length;i++){var cur=[i];for(j=1;j<=b.length;j++)cur[j]=Math.min(cur[j-1]+1,prev[j]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1));prev=cur;}return prev[b.length];}
+function dupSimilarity(a,b){if(!a&&!b)return 1;if(!a||!b)return 0;if(a===b)return 1;return Math.max(0,1-dupLevenshtein(a,b)/Math.max(a.length,b.length));}
+function dupLcs(a,b){var prev=new Array(b.length+1).fill(0);for(var i=1;i<=a.length;i++){var cur=[0];for(var j=1;j<=b.length;j++)cur[j]=a[i-1]===b[j-1]?prev[j-1]+1:Math.max(prev[j],cur[j-1]);prev=cur;}return prev[b.length];}
+function dupPlaceName(id){var p=placeById(id);return p?pname(p):id;}
+// Places whose EN/HI/PA names match count as one stop even when their IDs differ.
+function dupAliasMap(){
+  var map={},byName={};
+  (data.places||[]).forEach(function(p){
+    var names=['en','hi','pa'].map(function(c){return dupKey((p.name||{})[c]);}).filter(Boolean);
+    var found=names.map(function(n){return byName[n];}).filter(Boolean)[0];
+    var key=found||names[0]||dupKey(p.id);
+    map[p.id]=key;names.forEach(function(n){if(!byName[n])byName[n]=key;});
+  });
+  return map;
+}
+function dupProfile(r,aliases){
+  var seq=routeSequence(r).filter(function(s){return String(s.place||'').trim();}).map(function(s){return {place:String(s.place).trim(),time:String(s.time||'').trim()};});
+  var keys=seq.map(function(s){return aliases[s.place]||dupKey(s.place);}),times=new Map();
+  seq.forEach(function(s,i){if(s.time&&!times.has(keys[i]))times.set(keys[i],s.time);});
+  var own=String(r.time||'').trim(),first=seq.find(function(s){return dupMinutes(s.time)!==null;});
+  var dep=dupMinutes(own)!==null?own:(first?first.time:'');
+  return {r:r,ids:seq.map(function(s){return s.place;}),keys:keys,times:times,set:new Set(keys),dep:dupMinutes(dep),depLabel:dep,arr:dupMinutes(r.arrive),
+    service:dupKey(r.service),routeName:dupKey(r.routeName),contact:String(r.contact||'').replace(/\D/g,'')};
+}
+function dupCompare(a,b,includeReverse){
+  var union=new Set(a.keys.concat(b.keys));if(!union.size)return null;
+  var shared=Array.from(a.set).filter(function(k){return b.set.has(k);});
+  var jaccard=shared.length/union.size;
+  var sameEnds=a.keys[0]===b.keys[0]&&a.keys[a.keys.length-1]===b.keys[b.keys.length-1];
+  var reverseEnds=a.keys[0]===b.keys[b.keys.length-1]&&a.keys[a.keys.length-1]===b.keys[0];
+  if(!sameEnds&&!reverseEnds&&jaccard<0.45)return null;
+  var maxLen=Math.max(a.keys.length,b.keys.length,1);
+  var order=dupLcs(a.keys,b.keys)/maxLen,backwards=dupLcs(a.keys,b.keys.slice().reverse())/maxLen;
+  var isReverse=backwards>order+0.15&&(reverseEnds||backwards>=0.7);
+  if(isReverse&&!includeReverse)return null;
+  var depDiff=a.dep!==null&&b.dep!==null?dupClockDiff(a.dep,b.dep):null;
+  var arrDiff=a.arr!==null&&b.arr!==null?dupClockDiff(a.arr,b.arr):null;
+  var sameCanonical=a.keys.join('|')===b.keys.join('|'),sameRaw=a.ids.join('|')===b.ids.join('|');
+  var timeDiffs=[],allEqual=true,partial=false,timed=0;
+  shared.forEach(function(k){
+    var ta=a.times.get(k),tb=b.times.get(k),i=a.keys.indexOf(k),name=dupPlaceName(a.ids[i]);
+    if(ta&&tb){timed++;var ma=dupMinutes(ta),mb=dupMinutes(tb);if((ma!==null&&mb!==null?dupClockDiff(ma,mb):-1)!==0){allEqual=false;if(timeDiffs.length<3)timeDiffs.push(name+': '+ta+' vs '+tb);}}
+    else if(ta||tb){partial=true;if(timeDiffs.length<3)timeDiffs.push(name+': '+(ta||'—')+' vs '+(tb||'—'));}
+  });
+  var sameTimes=a.dep!==null&&b.dep!==null?(depDiff===0&&(arrDiff===null||arrDiff===0)&&allEqual&&!partial)
+    :timed>0?(allEqual&&!partial):(!partial&&a.depLabel===b.depLabel&&String(a.r.arrive||'').trim()===String(b.r.arrive||'').trim());
+  var fuzzy=[];
+  a.ids.filter(function(x){return b.ids.indexOf(x)<0;}).forEach(function(x){
+    var nx=dupKey(dupPlaceName(x));if(nx.length<3)return;
+    b.ids.filter(function(y){return a.ids.indexOf(y)<0;}).forEach(function(y){
+      var ny=dupKey(dupPlaceName(y));if(ny.length<3)return;
+      if(dupSimilarity(nx,ny)>=0.78){var label='"'+dupPlaceName(x)+'" ≈ "'+dupPlaceName(y)+'"';if(fuzzy.indexOf(label)<0)fuzzy.push(label);}
+    });
+  });
+  function only(from,other){var out=[];from.ids.forEach(function(id,i){if(!other.set.has(from.keys[i])&&out.indexOf(id)<0)out.push(id);});return out.map(dupPlaceName);}
+  var endScore=sameEnds?18:reverseEnds?8:0;
+  var timeScore=depDiff===null?8:depDiff===0?18:depDiff<=5?15:depDiff<=15?11:depDiff<=30?6:depDiff<=60?2:0;
+  var meta=a.service&&b.service&&dupSimilarity(a.service,b.service)>=0.85?6:(a.contact.length>=6&&a.contact===b.contact)?5:(a.routeName&&b.routeName&&dupSimilarity(a.routeName,b.routeName)>=0.85)?4:0;
+  var raw=Math.max(0,Math.min(100,Math.floor((jaccard*0.5+order*0.5)*55+endScore+timeScore+meta)));
+  function within(n){return depDiff===null||depDiff<=n;}
+  var cat=isReverse&&includeReverse?'reverse':(sameCanonical&&sameTimes)?'exact':isReverse?null
+    :((order>=0.82||jaccard>=0.82)&&within(10))?'likely'
+    :(sameEnds&&(jaccard>=0.65||order>=0.65)&&within(30))?'similar'
+    :((jaccard>=0.72||order>=0.72)&&within(20))?'similar'
+    :(sameCanonical&&depDiff!==null&&depDiff<=45)?'similar'
+    :(raw>=78&&within(30))?'similar':null;
+  if(!cat)return null;
+  var score=cat==='exact'?(sameRaw?100:98):cat==='likely'?Math.max(80,raw):cat==='similar'?Math.max(55,Math.min(89,raw)):Math.max(50,Math.min(95,Math.floor(backwards*90)));
+  var diff=[],onlyA=only(a,b),onlyB=only(b,a);
+  if(cat==='exact')diff.push(sameRaw?'Same stops & exact same times':'Same route via matching place names & exact same times');
+  if(cat==='reverse')diff.push('Opposite direction (reverse stop sequence)');
+  if(depDiff!==null&&depDiff>0)diff.push('Departure time diff: '+depDiff+' min ('+a.depLabel+' vs '+b.depLabel+')');
+  else if(depDiff===null&&a.depLabel!==b.depLabel)diff.push('Departure time differs ('+(a.depLabel||'—')+' vs '+(b.depLabel||'—')+')');
+  if(timeDiffs.length)diff.push('Stop time diff: '+timeDiffs.join(', '));
+  if(onlyA.length)diff.push('Only in A ('+onlyA.length+'): '+onlyA.slice(0,3).join(', ')+(onlyA.length>3?'…':''));
+  if(onlyB.length)diff.push('Only in B ('+onlyB.length+'): '+onlyB.slice(0,3).join(', ')+(onlyB.length>3?'…':''));
+  if(fuzzy.length)diff.push('Similar place names: '+fuzzy.slice(0,2).join(', '));
+  var sa=String(a.r.service||'').trim(),sb=String(b.r.service||'').trim();
+  if(sa!==sb)diff.push('Service: "'+(sa||'—')+'" vs "'+(sb||'—')+'"');
+  if(String(a.r.contact||'').trim()!==String(b.r.contact||'').trim())diff.push('Contact differs');
+  if(!!a.r.hidden!==!!b.r.hidden)diff.push(a.r.hidden?'Route A is hidden':'Route B is hidden');
+  return {key:dupPairKey(String(a.r.id),String(b.r.id)),a:a.r,b:b.r,category:cat,score:score,depDiff:depDiff,differences:diff};
+}
+function dupSort(x,y){return DUP_PRIORITY[y.category]-DUP_PRIORITY[x.category]||y.score-x.score||(x.depDiff===null?1e9:x.depDiff)-(y.depDiff===null?1e9:y.depDiff);}
+function dupScanAll(includeReverse){
+  var aliases=dupAliasMap(),profiles=data.routes.map(function(r){return dupProfile(r,aliases);}),out=[];
+  for(var i=0;i<profiles.length;i++){
+    if(profiles[i].ids.length<2)continue;
+    for(var j=i+1;j<profiles.length;j++){
+      if(profiles[j].ids.length<2)continue;
+      var c=dupCompare(profiles[i],profiles[j],includeReverse);if(c)out.push(c);
+    }
+  }
+  return out.sort(dupSort).slice(0,120);
+}
+function dupMatchesFor(route,max){
+  var aliases=dupAliasMap(),draft=dupProfile(route,aliases);if(draft.ids.length<2)return [];
+  return data.routes.filter(function(r){return r.id!==route.id;}).map(function(r){var p=dupProfile(r,aliases);return p.ids.length<2?null:dupCompare(draft,p,false);}).filter(Boolean).sort(dupSort).slice(0,max||5);
+}
+function dupIgnored(){try{var v=JSON.parse(localStorage.getItem(DUP_IGNORE_KEY)||'[]');return Array.isArray(v)?v:[];}catch(e){return [];}}
+function dupSetIgnored(list){try{localStorage.setItem(DUP_IGNORE_KEY,JSON.stringify(list));}catch(e){}}
+function dupRouteBox(label,r){
+  var stops=routeSequence(r).map(function(s){return esc(dupPlaceName(s.place))+(s.time?' <span class="muted">'+esc(fmtTime(s.time))+'</span>':'');}).join(' → ');
+  return '<div style="border:1px solid #d6dce5;border-radius:10px;padding:10px"><b>'+label+': '+esc(dupPlaceName(r.from))+' → '+esc(dupPlaceName(r.to))+'</b>'+
+    (r.hidden?' <span class="badge amber">Hidden</span>':'')+'<div class="muted">'+esc(r.service||'No service name')+' · '+esc(r.id)+'</div><div>'+stops+'</div></div>';
+}
+function viewDuplicates(){
+  if(!data)return '<div class="card"><p class="muted">Loading routes…</p></div>';
+  var head='<div class="bus-page-head"><div><h2>Duplicate Scanner</h2><p class="muted">Compares every route’s stops and timings and lists likely duplicates. Nothing is changed until you choose to.</p></div><button class="btn primary" data-act="dup-scan">Scan all routes</button></div>';
+  if(!dupState.results)return head+'<div class="card"><p class="muted">'+data.routes.length+' routes ready. Press “Scan all routes”.</p></div>';
+  var ignored=dupIgnored(),index={};data.routes.forEach(function(r,i){index[r.id]=i;});
+  // Deleted or edited routes must not linger in an old result list.
+  var live=dupState.results.filter(function(c){return index[c.a.id]!==undefined&&index[c.b.id]!==undefined;});
+  var active=live.filter(function(c){return ignored.indexOf(c.key)<0;}),hidden=live.filter(function(c){return ignored.indexOf(c.key)>=0;});
+  var chips=[['all','All',active.length]].concat(['exact','likely','similar','reverse'].map(function(k){return [k,DUP_LABEL[k],active.filter(function(c){return c.category===k;}).length];}),[['ignored','Ignored',hidden.length]]);
+  var shown=dupState.filter==='ignored'?hidden:active.filter(function(c){return dupState.filter==='all'||c.category===dupState.filter;});
+  var html=head+'<div class="chips">'+chips.map(function(c){return '<button class="btn '+(dupState.filter===c[0]?'primary':'')+'" data-act="dup-filter" data-f="'+c[0]+'">'+c[1]+' <span class="badge gray">'+c[2]+'</span></button>';}).join('')+
+    '<button class="btn '+(dupState.reverse?'primary':'')+'" data-act="dup-reverse">Reverse: '+(dupState.reverse?'On':'Off')+'</button>'+(hidden.length?'<button class="btn" data-act="dup-clear-ignored">Clear all ignored</button>':'')+'</div>';
+  if(!shown.length)return html+'<div class="card"><p class="muted">No route pairs in this list.</p></div>';
+  return html+shown.map(function(c){
+    var ia=index[c.a.id],ib=index[c.b.id],a=data.routes[ia],b=data.routes[ib];
+    return '<div class="card dup-card"><div><span class="badge '+(c.category==='exact'?'amber':'gray')+'">'+DUP_LABEL[c.category]+'</span> <b>'+c.score+'% match</b></div>'+
+      '<div class="row2">'+dupRouteBox('A',a)+dupRouteBox('B',b)+'</div>'+
+      '<ul>'+c.differences.map(function(d){return '<li>'+esc(d)+'</li>';}).join('')+'</ul>'+
+      '<div class="toolbar"><button class="btn sm" data-act="dup-edit" data-i="'+ia+'">Edit A</button><button class="btn sm" data-act="dup-edit" data-i="'+ib+'">Edit B</button>'+
+      (dupState.filter==='ignored'?'<button class="btn sm" data-act="dup-unignore" data-key="'+esc(c.key)+'">Restore</button>':'<button class="btn sm" data-act="dup-ignore" data-key="'+esc(c.key)+'">Ignore</button>')+
+      '<button class="btn sm danger" data-act="del-route" data-i="'+ib+'">Delete B</button><button class="btn sm danger" data-act="del-route" data-i="'+ia+'">Delete A</button></div></div>';
+  }).join('');
 }
 function viewSyncErrors() {
   var sm = syncMonitorState;
@@ -3662,7 +3800,7 @@ function ensureReviewedPlace(names, preferredId) {
   // If this is an existing-route correction and the admin has made the source
   // name distinct, a new Place is created only here during approval. No extra
   // checkbox/button is involved.
-  if(!place){place={id:makeId('place_user_',primary,function(candidate){return !!placeById(candidate);}),kind:'place',name:{},aliases:[]};data.places.push(place);}
+  if(!place){place={id:makeId('place_user_',clean.en||primary,function(candidate){return !!placeById(candidate);}),kind:'place',name:{},aliases:[]};data.places.push(place);}
   place.name=place.name||{};
   ['en','hi','pa'].forEach(function(code){if(clean[code])place.name[code]=clean[code];});
   setDirty(true);return place.id;
@@ -4276,6 +4414,13 @@ document.addEventListener('click', async function (e) {
     }
 
     // ---- routes ----
+    else if (act === 'dup-scan') { dupState.results=dupScanAll(dupState.reverse); render(); }
+    else if (act === 'dup-reverse') { dupState.reverse=!dupState.reverse; dupState.filter='all'; dupState.results=dupScanAll(dupState.reverse); render(); }
+    else if (act === 'dup-filter') { dupState.filter=b.getAttribute('data-f'); render(); }
+    else if (act === 'dup-ignore') { dupSetIgnored(dupIgnored().concat(b.getAttribute('data-key'))); render(); toast('Route pair ignored on this browser. Restore it from the Ignored list.'); }
+    else if (act === 'dup-unignore') { var dk0=b.getAttribute('data-key'); dupSetIgnored(dupIgnored().filter(function(k){return k!==dk0;})); render(); }
+    else if (act === 'dup-clear-ignored') { dupSetIgnored([]); dupState.filter='all'; render(); }
+    else if (act === 'dup-edit') { tab='routes'; editing={ type:'route', index:i, draft:JSON.parse(JSON.stringify(data.routes[i])) }; render(); }
     else if (act === 'new-route') { editing = { type: 'route', index: -1, draft: { stops: [] } }; render(); }
     else if (act === 'edit-route') { editing = { type: 'route', index: i, draft: JSON.parse(JSON.stringify(data.routes[i])) }; render(); }
     else if (act === 'copy-route') {
