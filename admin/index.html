@@ -924,6 +924,31 @@
     z-index:30;
   }
   .overlay.show { display:flex; }
+  .cmp-overlay { z-index:40; }
+  .cmp-dialog > * { flex-shrink:0; }
+  .cmp-dialog .dlg-head { position:static; margin:0; justify-content:space-between; padding-bottom:10px; }
+  .cmp-dialog .cmp-cols { padding-top:4px; }
+  .cmp-dialog { max-width:760px; max-height:92vh; display:flex; flex-direction:column; overflow:hidden; }
+  .cmp-cols { display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:0 14px 8px; }
+  .cmp-cols div { padding:6px 10px; border-radius:10px; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .cmp-a { background:#e3efff; } .cmp-b { background:#fff1d6; }
+  .cmp-dialog > .cmp-body { overflow-y:auto; padding:0 14px 12px; flex:1 1 auto; min-height:0; }
+  .cmp-row, .cmp-stop { border-radius:10px; padding:7px 10px; margin-bottom:6px; background:#f4f6f9; }
+  .cmp-label { font-size:12px; font-weight:600; color:#5b6675; }
+  .cmp-two { display:grid; grid-template-columns:1fr 1fr; gap:10px; font-size:13px; overflow-wrap:anywhere; }
+  .cmp-stop { display:grid; grid-template-columns:24px 1fr 1fr; gap:8px; align-items:center; font-size:13px; }
+  .cmp-stop em { font-style:normal; font-size:12px; color:#5b6675; }
+  .cmp-stop small { display:block; color:#5b6675; }
+  .cmp-stop small.cmp-time { color:#a85b00; font-weight:700; }
+  .cmp-diff, .cmp-stop.cmp-time { background:#fff4d9; }
+  .cmp-stop.cmp-onlya { background:#e3efff; } .cmp-stop.cmp-onlyb { background:#ffe8cc; }
+  .cmp-tools { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .cmp-tools h4 { margin-right:auto; }
+  .cmp-legend { font-size:12px; color:#5b6675; margin:6px 0; }
+  .cmp-legend i { display:inline-block; width:8px; height:8px; border-radius:50%; margin:0 3px 0 8px; }
+  .cmp-legend .cmp-same { background:#9aa5b1; } .cmp-legend .cmp-time { background:#d68400; } .cmp-legend .cmp-onlya { background:#2563c9; } .cmp-legend .cmp-onlyb { background:#e8700a; }
+  .cmp-foot { display:flex; flex-wrap:wrap; gap:8px; padding:10px 14px; border-top:1px solid #e2e7ee; }
+  .ed-dup-hit { margin-top:6px; }
   .dialog {
     background:#fff;
     border-radius:var(--radius-xl);
@@ -1257,7 +1282,7 @@
     .review-stop-table { min-width:1040px; }
     .stoprow { grid-template-columns:minmax(0,1fr) 95px auto; }
     .edstop { grid-template-columns:36px minmax(0,1fr) auto; grid-template-areas:"num names names" ". time act"; }
-    .edstop > .ed-time:empty { display:none; }
+    .edstop > span.ed-time:empty { display:none; }
     .ad-workspace .ad-grid, .ad-workspace .ad-placements { grid-template-columns:1fr; }
     .ad-workspace .ad-panel { padding:18px; }
     .ad-workspace .ad-heading { display:block; }
@@ -2538,7 +2563,12 @@ var DUP_IGNORE_KEY='bustime_dup_ignored';
 var dupState={results:null,filter:'all',reverse:false};
 function dupKey(v){return String(v||'').trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'');}
 function dupPairKey(a,b){return a<=b?a+'::'+b:b+'::'+a;}
-function dupMinutes(t){t=String(t||'').trim();return TIME_RE.test(t)?Number(t.slice(0,2))*60+Number(t.slice(3)):null;}
+function dupMinutes(t){
+  var m=String(t||'').trim().match(/^(\d{1,2}):([0-5]\d)(?:\s*(AM|PM))?$/i);if(!m)return null;
+  var h=Number(m[1]),ap=String(m[3]||'').toUpperCase();
+  if(ap){if(h<1||h>12)return null;h=h%12+(ap==='PM'?12:0);}else if(h>23)return null;
+  return h*60+Number(m[2]);
+}
 function dupClockDiff(a,b){var d=Math.abs(a-b);return Math.min(d,1440-d);}
 function dupLevenshtein(a,b){var prev=[],i,j;for(j=0;j<=b.length;j++)prev[j]=j;for(i=1;i<=a.length;i++){var cur=[i];for(j=1;j<=b.length;j++)cur[j]=Math.min(cur[j-1]+1,prev[j]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1));prev=cur;}return prev[b.length];}
 function dupSimilarity(a,b){if(!a&&!b)return 1;if(!a||!b)return 0;if(a===b)return 1;return Math.max(0,1-dupLevenshtein(a,b)/Math.max(a.length,b.length));}
@@ -2559,8 +2589,7 @@ function dupProfile(r,aliases){
   var seq=routeSequence(r).filter(function(s){return String(s.place||'').trim();}).map(function(s){return {place:String(s.place).trim(),time:String(s.time||'').trim()};});
   var keys=seq.map(function(s){return aliases[s.place]||dupKey(s.place);}),times=new Map();
   seq.forEach(function(s,i){if(s.time&&!times.has(keys[i]))times.set(keys[i],s.time);});
-  var own=String(r.time||'').trim(),first=seq.find(function(s){return dupMinutes(s.time)!==null;});
-  var dep=dupMinutes(own)!==null?own:(first?first.time:'');
+  var dep=String(r.time||'').trim();
   return {r:r,ids:seq.map(function(s){return s.place;}),keys:keys,times:times,set:new Set(keys),dep:dupMinutes(dep),depLabel:dep,arr:dupMinutes(r.arrive),
     service:dupKey(r.service),routeName:dupKey(r.routeName),contact:String(r.contact||'').replace(/\D/g,'')};
 }
@@ -2578,12 +2607,17 @@ function dupCompare(a,b,includeReverse){
   var depDiff=a.dep!==null&&b.dep!==null?dupClockDiff(a.dep,b.dep):null;
   var arrDiff=a.arr!==null&&b.arr!==null?dupClockDiff(a.arr,b.arr):null;
   var sameCanonical=a.keys.join('|')===b.keys.join('|'),sameRaw=a.ids.join('|')===b.ids.join('|');
-  var timeDiffs=[],allEqual=true,partial=false,timed=0;
+  var timeDiffs=[],numeric=[],allEqual=true,partial=false,timed=0;
   shared.forEach(function(k){
     var ta=a.times.get(k),tb=b.times.get(k),i=a.keys.indexOf(k),name=dupPlaceName(a.ids[i]);
-    if(ta&&tb){timed++;var ma=dupMinutes(ta),mb=dupMinutes(tb);if((ma!==null&&mb!==null?dupClockDiff(ma,mb):-1)!==0){allEqual=false;if(timeDiffs.length<3)timeDiffs.push(name+': '+ta+' vs '+tb);}}
+    if(ta&&tb){timed++;var ma=dupMinutes(ta),mb=dupMinutes(tb),gap=ma!==null&&mb!==null?dupClockDiff(ma,mb):-1;if(gap>=0)numeric.push(gap);if(gap!==0){allEqual=false;if(timeDiffs.length<3)timeDiffs.push(name+': '+ta+' vs '+tb);}}
     else if(ta||tb){partial=true;if(timeDiffs.length<3)timeDiffs.push(name+': '+(ta||'—')+' vs '+(tb||'—'));}
   });
+  // Typical time gap over all shared timed stops; buses more than 15 minutes apart are separate trips.
+  numeric.sort(function(x,y){return x-y;});
+  var median=numeric.length?numeric[Math.floor(numeric.length/2)]:null;
+  var gapMin=median!==null?median:depDiff!==null?depDiff:arrDiff;
+  if(!isReverse&&gapMin!==null&&gapMin>15)return null;
   var sameTimes=a.dep!==null&&b.dep!==null?(depDiff===0&&(arrDiff===null||arrDiff===0)&&allEqual&&!partial)
     :timed>0?(allEqual&&!partial):(!partial&&a.depLabel===b.depLabel&&String(a.r.arrive||'').trim()===String(b.r.arrive||'').trim());
   var fuzzy=[];
@@ -2595,23 +2629,26 @@ function dupCompare(a,b,includeReverse){
     });
   });
   function only(from,other){var out=[];from.ids.forEach(function(id,i){if(!other.set.has(from.keys[i])&&out.indexOf(id)<0)out.push(id);});return out.map(dupPlaceName);}
-  var endScore=sameEnds?18:reverseEnds?8:0;
-  var timeScore=depDiff===null?8:depDiff===0?18:depDiff<=5?15:depDiff<=15?11:depDiff<=30?6:depDiff<=60?2:0;
-  var meta=a.service&&b.service&&dupSimilarity(a.service,b.service)>=0.85?6:(a.contact.length>=6&&a.contact===b.contact)?5:(a.routeName&&b.routeName&&dupSimilarity(a.routeName,b.routeName)>=0.85)?4:0;
-  var raw=Math.max(0,Math.min(100,Math.floor((jaccard*0.5+order*0.5)*55+endScore+timeScore+meta)));
-  function within(n){return depDiff===null||depDiff<=n;}
+  var endScore=sameEnds?12:reverseEnds?6:0;
+  var timeScore=gapMin===null?10:gapMin===0?38:gapMin<=2?34:gapMin<=5?29:gapMin<=10?22:gapMin<=15?14:0;
+  var meta=(a.service&&b.service&&dupSimilarity(a.service,b.service)>=0.85?4:0)+(a.contact.length>=6&&a.contact===b.contact?2:0)+(a.routeName&&b.routeName&&dupSimilarity(a.routeName,b.routeName)>=0.85?2:0);
+  var raw=Math.max(0,Math.min(100,Math.floor((jaccard*0.5+order*0.5)*42+endScore+timeScore+meta)));
+  var close=gapMin===null||gapMin<=15,strong=order>=0.82||jaccard>=0.82;
   var cat=isReverse&&includeReverse?'reverse':(sameCanonical&&sameTimes)?'exact':isReverse?null
-    :((order>=0.82||jaccard>=0.82)&&within(10))?'likely'
-    :(sameEnds&&(jaccard>=0.65||order>=0.65)&&within(30))?'similar'
-    :((jaccard>=0.72||order>=0.72)&&within(20))?'similar'
-    :(sameCanonical&&depDiff!==null&&depDiff<=45)?'similar'
-    :(raw>=78&&within(30))?'similar':null;
+    :(strong&&gapMin!==null&&gapMin<=10)?'likely'
+    :(strong&&gapMin===null)?'similar'
+    :(sameEnds&&(jaccard>=0.65||order>=0.65)&&close)?'similar'
+    :((jaccard>=0.72||order>=0.72)&&close)?'similar'
+    :(sameCanonical&&close)?'similar'
+    :(raw>=75&&gapMin!==null&&gapMin<=15)?'similar':null;
   if(!cat)return null;
-  var score=cat==='exact'?(sameRaw?100:98):cat==='likely'?Math.max(80,raw):cat==='similar'?Math.max(55,Math.min(89,raw)):Math.max(50,Math.min(95,Math.floor(backwards*90)));
+  function clamp(v,lo,hi){return Math.max(lo,Math.min(hi,v));}
+  var score=cat==='exact'?(sameRaw?100:98):cat==='likely'?clamp(raw,76,97):cat==='similar'?(gapMin===null?clamp(raw,50,74):gapMin>10?clamp(raw,50,72):clamp(raw,55,79)):clamp(Math.floor(backwards*90),50,95);
   var diff=[],onlyA=only(a,b),onlyB=only(b,a);
   if(cat==='exact')diff.push(sameRaw?'Same stops & exact same times':'Same route via matching place names & exact same times');
   if(cat==='reverse')diff.push('Opposite direction (reverse stop sequence)');
   if(depDiff!==null&&depDiff>0)diff.push('Departure time diff: '+depDiff+' min ('+a.depLabel+' vs '+b.depLabel+')');
+  else if(depDiff===null&&median!==null&&median>0)diff.push('Mentioned stop time diff: ~'+median+' min');
   else if(depDiff===null&&a.depLabel!==b.depLabel)diff.push('Departure time differs ('+(a.depLabel||'—')+' vs '+(b.depLabel||'—')+')');
   if(timeDiffs.length)diff.push('Stop time diff: '+timeDiffs.join(', '));
   if(onlyA.length)diff.push('Only in A ('+onlyA.length+'): '+onlyA.slice(0,3).join(', ')+(onlyA.length>3?'…':''));
@@ -2621,7 +2658,7 @@ function dupCompare(a,b,includeReverse){
   if(sa!==sb)diff.push('Service: "'+(sa||'—')+'" vs "'+(sb||'—')+'"');
   if(String(a.r.contact||'').trim()!==String(b.r.contact||'').trim())diff.push('Contact differs');
   if(!!a.r.hidden!==!!b.r.hidden)diff.push(a.r.hidden?'Route A is hidden':'Route B is hidden');
-  return {key:dupPairKey(String(a.r.id),String(b.r.id)),a:a.r,b:b.r,category:cat,score:score,depDiff:depDiff,differences:diff};
+  return {key:dupPairKey(String(a.r.id),String(b.r.id)),a:a.r,b:b.r,category:cat,score:score,depDiff:gapMin,reverseEnds:reverseEnds,differences:diff};
 }
 function dupSort(x,y){return DUP_PRIORITY[y.category]-DUP_PRIORITY[x.category]||y.score-x.score||(x.depDiff===null?1e9:x.depDiff)-(y.depDiff===null?1e9:y.depDiff);}
 function dupScanAll(includeReverse){
@@ -2641,6 +2678,157 @@ function dupMatchesFor(route,max){
 }
 function dupIgnored(){try{var v=JSON.parse(localStorage.getItem(DUP_IGNORE_KEY)||'[]');return Array.isArray(v)?v:[];}catch(e){return [];}}
 function dupSetIgnored(list){try{localStorage.setItem(DUP_IGNORE_KEY,JSON.stringify(list));}catch(e){}}
+var DUP_SYNCED_KEY='bustime_dup_ignored_synced';
+async function dupSyncIgnored(){
+  if(!sbToken)return;
+  try{
+    var rows=await sbFetch('/rest/v1/admin_duplicate_ignores?select=pair_key')||[];
+    var keys=rows.map(function(x){return x.pair_key;});
+    var synced=false;try{synced=!!localStorage.getItem(DUP_SYNCED_KEY);}catch(e){}
+    if(!synced){
+      // First run: keep the pairs that were ignored on this browser before the list was shared.
+      var local=dupIgnored().filter(function(k){return keys.indexOf(k)<0;});
+      if(local.length){await dupServerAdd(local);keys=keys.concat(local);}
+      try{localStorage.setItem(DUP_SYNCED_KEY,'1');}catch(e){}
+    }
+    dupSetIgnored(keys);
+    if(tab==='duplicates'&&!editing)render();
+  }catch(err){console.warn('Could not load the shared ignore list:',err);}
+}
+function dupServerAdd(keys){
+  return sbFetch('/rest/v1/admin_duplicate_ignores?on_conflict=pair_key',{method:'POST',headers:{Prefer:'resolution=ignore-duplicates,return=minimal'},body:JSON.stringify(keys.map(function(k){return {pair_key:k};}))});
+}
+async function dupChangeIgnored(action,key){
+  try{
+    if(action==='add'){dupSetIgnored(dupIgnored().filter(function(k){return k!==key;}).concat(key));render();await dupServerAdd([key]);toast('Route pair ignored. Restore it from the Ignored list.');}
+    else if(action==='remove'){dupSetIgnored(dupIgnored().filter(function(k){return k!==key;}));render();await sbFetch('/rest/v1/admin_duplicate_ignores?pair_key=eq.'+encodeURIComponent(key),{method:'DELETE'});}
+    else{dupSetIgnored([]);render();await sbFetch('/rest/v1/admin_duplicate_ignores?pair_key=not.is.null',{method:'DELETE'});}
+  }catch(err){toast('Saved on this browser only, the shared list could not be updated: '+(err.message||err));}
+}
+// ---- side-by-side comparison, same layout as the app's Compare window
+var cmpState=null;
+function cmpStopKey(stop){
+  var p=placeById(stop.place),n=p&&p.name?dupKey(p.name.en||p.name.hi||p.name.pa):'';
+  return n?'n:'+n:'id:'+(dupKey(stop.place)||String(stop.place).toLowerCase());
+}
+function cmpAlign(a,b){
+  var ka=a.map(cmpStopKey),kb=b.map(cmpStopKey),m=ka.length,n=kb.length,i,j,t=[];
+  for(i=0;i<=m;i++)t[i]=new Array(n+1).fill(0);
+  for(i=m-1;i>=0;i--)for(j=n-1;j>=0;j--)t[i][j]=ka[i]===kb[j]?t[i+1][j+1]+1:Math.max(t[i+1][j],t[i][j+1]);
+  var rows=[];i=0;j=0;
+  while(i<m&&j<n){
+    if(ka[i]===kb[j]){rows.push({a:a[i],b:b[j],kind:String(a[i].time||'').trim()===String(b[j].time||'').trim()?'same':'time'});i++;j++;}
+    else if(t[i+1][j]>=t[i][j+1])rows.push({a:a[i++],b:null,kind:'onlya'});
+    else rows.push({a:null,b:b[j++],kind:'onlyb'});
+  }
+  while(i<m)rows.push({a:a[i++],b:null,kind:'onlya'});
+  while(j<n)rows.push({a:null,b:b[j++],kind:'onlyb'});
+  return rows;
+}
+function cmpName(id){
+  if(!id)return '—';
+  return cmpState&&cmpState.names&&cmpState.names[id]||dupPlaceName(id);
+}
+function cmpOpen(opts){cmpState=Object.assign({reverse:!!opts.cand.reverseEnds,diffOnly:false,labelA:'A',labelB:'B'},opts);cmpRender();}
+function cmpClose(){cmpState=null;var el=document.getElementById('cmpOverlay');if(el)el.remove();}
+function cmpRender(){
+  var s=cmpState;if(!s)return;
+  var el=document.getElementById('cmpOverlay');
+  if(!el){el=document.createElement('div');el.id='cmpOverlay';el.className='overlay show cmp-overlay';document.body.appendChild(el);el.addEventListener('click',cmpClick);}
+  var scroll=el.querySelector('.cmp-body'),top=scroll?scroll.scrollTop:0;
+  var a=s.cand.a,b=s.cand.b,sa=routeSequence(a),sb=routeSequence(b);if(s.reverse)sb=sb.slice().reverse();
+  var rows=cmpAlign(sa,sb),diffs=rows.filter(function(r){return r.kind!=='same';}).length;
+  var details=[];
+  function add(label,x,y,always){
+    x=String(x||'').trim()||'—';y=String(y||'').trim()||'—';
+    if(!always&&x==='—'&&y==='—')return;
+    var diff=x.toLowerCase()!==y.toLowerCase();
+    details.push('<div class="cmp-row'+(diff?' cmp-diff':'')+'"><div class="cmp-label">'+label+(diff?' • Different':'')+'</div><div class="cmp-two"><span>'+esc(x)+'</span><span>'+esc(y)+'</span></div></div>');
+  }
+  function timing(r){return (r.time?fmtTime(r.time):'--:--')+(r.arrive?' → '+fmtTime(r.arrive):'');}
+  add('Route',cmpName(a.from)+' → '+cmpName(a.to),cmpName(b.from)+' → '+cmpName(b.to),true);
+  add('Timing',timing(a),timing(b),true);
+  add('Service',a.service,b.service,true);
+  add('Route Name',a.routeName,b.routeName);
+  add('Contact',a.contact,b.contact);
+  add('Stops',String(sa.length),String(sb.length),true);
+  if(a.hidden||b.hidden||a.longRoute||b.longRoute){var flags=function(r){return [r.hidden?'Hidden':'',r.longRoute?'Long':''].filter(Boolean).join(', ')||'Normal';};add('Flags',flags(a),flags(b));}
+  add('Notes',a.info,b.info);
+  function cell(stop,kind){return stop?'<span><b>'+esc(cmpName(stop.place))+'</b><small'+(kind==='time'?' class="cmp-time"':'')+'>'+esc(stop.time?fmtTime(stop.time):'--:--')+'</small></span>':'<span class="muted">—</span>';}
+  var visible=s.diffOnly?rows.filter(function(r){return r.kind!=='same';}):rows;
+  var stopsHtml=visible.length?visible.map(function(r,i){return '<div class="cmp-stop cmp-'+r.kind+'"><em>'+(i+1)+'.</em>'+cell(r.a,r.kind)+cell(r.b,r.kind)+'</div>';}).join('')
+    :'<div class="alert">Both routes have identical stops and timings.</div>';
+  function btn(k,label,cls){return '<button class="btn sm'+(cls?' '+cls:'')+'" data-cmp="'+k+'">'+esc(label)+'</button>';}
+  var foot='';
+  if(s.editable){
+    foot=btn('edit-a','Edit '+s.labelA)+btn('edit-b','Edit '+s.labelB)+(s.ignored?btn('restore','Restore'):btn('ignore','Ignore'))+btn('del-a','Delete '+s.labelA,'danger')+btn('del-b','Delete '+s.labelB,'danger');
+  }else foot=(s.onOpenMatch?btn('open','Open Match'):'')+btn('close','Close');
+  el.innerHTML='<div class="dialog cmp-dialog" role="dialog" aria-label="Compare routes">'+
+    '<div class="dlg-head"><div><h2>Compare Routes</h2><span class="badge '+(s.cand.category==='exact'?'amber':'gray')+'">'+DUP_LABEL[s.cand.category]+' • '+s.cand.score+'%</span>'+(diffs?' <span class="muted">'+diffs+' stop diff</span>':'')+'</div><button data-cmp="close" aria-label="Close compare window">&times;</button></div>'+
+    '<div class="cmp-cols"><div class="cmp-a"><b>'+esc(s.labelA)+'</b> '+esc(a.id||'Draft')+'</div><div class="cmp-b"><b>'+esc(s.labelB)+'</b> '+esc(b.id)+(s.reverse?' (rev)':'')+'</div></div>'+
+    '<div class="cmp-body"><h4>Details</h4>'+details.join('')+
+    '<div class="cmp-tools"><h4>Stops &amp; Timings</h4>'+btn('diff','Diff only ('+diffs+')',s.diffOnly?'primary':'')+btn('rev','Rev B',s.reverse?'primary':'')+'</div>'+
+    '<div class="cmp-legend"><i class="cmp-same"></i>Same <i class="cmp-time"></i>Time diff <i class="cmp-onlya"></i>Only '+esc(s.labelA)+' <i class="cmp-onlyb"></i>Only '+esc(s.labelB)+'</div>'+stopsHtml+'</div>'+
+    '<div class="cmp-foot">'+foot+'</div></div>';
+  el.querySelector('.cmp-body').scrollTop=top;
+}
+// Hand over to the page's normal button actions so Edit and Delete behave exactly as elsewhere.
+function cmpRun(act,i){var b=document.createElement('button');b.setAttribute('data-act',act);b.setAttribute('data-i',i);document.body.appendChild(b);b.click();b.remove();}
+function cmpClick(e){
+  e.stopPropagation();
+  if(e.target===e.currentTarget){cmpClose();return;}
+  var btn=e.target.closest('[data-cmp]'),s=cmpState;if(!btn||!s)return;
+  var k=btn.getAttribute('data-cmp');
+  if(k==='close')cmpClose();
+  else if(k==='diff'){s.diffOnly=!s.diffOnly;cmpRender();}
+  else if(k==='rev'){s.reverse=!s.reverse;cmpRender();}
+  else if(k==='open'){var open=s.onOpenMatch;cmpClose();open();}
+  else if(k==='ignore'||k==='restore'){var key=s.cand.key;cmpClose();dupChangeIgnored(k==='ignore'?'add':'remove',key);}
+  else{var route=k.slice(-1)==='a'?s.cand.a:s.cand.b,idx=data.routes.findIndex(function(r){return r.id===route.id;});cmpClose();if(idx>=0)cmpRun(k.indexOf('edit')===0?'dup-edit':'del-route',idx);}
+}
+// ---- live "similar route" warning inside the route editor, as in the app
+var edDupTimer=null,edDupFound=null;
+function edDupDraft(){
+  var names={};
+  function place(key){
+    var n={en:routeNameValue(key,'en'),hi:routeNameValue(key,'hi'),pa:routeNameValue(key,'pa')},typed=n.en||n.hi||n.pa;if(!typed)return '';
+    var idEl=document.querySelector('[data-route-id="'+key+'"]'),kept=idEl&&idEl.value?placeById(idEl.value):null;
+    function has(p){return ['en','hi','pa'].some(function(c){return n[c]&&dupKey((p.name||{})[c])===dupKey(n[c]);});}
+    var p=kept&&has(kept)?kept:(data.places||[]).find(function(x){return has(x)||(x.aliases||[]).some(function(al){return dupKey(al)===dupKey(typed);});});
+    if(p)return p.id;
+    var id='new:'+dupKey(typed);names[id]=typed;return id;
+  }
+  function tm(id){var el=document.getElementById(id);return el?el.value:'';}
+  var cur=editing.index>=0?data.routes[editing.index]:null;
+  var r={id:cur?cur.id:'__draft__',from:place('from'),to:place('to'),time:tm('fr_time'),arrive:tm('fr_arrive'),service:tm('fr_service').trim(),contact:tm('fr_contact').trim(),info:tm('fr_info').trim(),
+    stops:Array.prototype.slice.call(document.querySelectorAll('#stops .stoprow')).map(function(row){return {place:place(row.getAttribute('data-route-stop')),time:row.querySelector('.st_time').value};}).filter(function(x){return x.place;})};
+  if(cur&&cur.routeName)r.routeName=cur.routeName;
+  return {route:r,names:names};
+}
+function edDupUpdate(){
+  var box=document.getElementById('edDupWarn');if(!box||!editing||editing.type!=='route')return;
+  var d=edDupDraft(),hits=d.route.from&&d.route.to?dupMatchesFor(d.route,3):[];
+  edDupFound={hits:hits,names:d.names};
+  var html=hits.length?'<div class="alert warn"><b>Similar route already exists</b>'+hits.map(function(c,i){
+    return '<div class="ed-dup-hit">'+DUP_LABEL[c.category]+' ('+c.score+'%) · '+esc(dupPlaceName(c.b.from))+' → '+esc(dupPlaceName(c.b.to))+(c.b.time?' · '+esc(fmtTime(c.b.time)):'')+' <button type="button" class="btn sm" data-eddup="'+i+'">Compare</button></div>';
+  }).join('')+'</div>':'';
+  if(box.innerHTML!==html)box.innerHTML=html;
+}
+function edDupSchedule(){clearTimeout(edDupTimer);edDupTimer=setTimeout(edDupUpdate,300);}
+['input','change','click'].forEach(function(type){document.addEventListener(type,function(e){
+  var t=e.target;if(!t||!t.closest||!editing||editing.type!=='route')return;
+  var hit=type==='click'&&t.closest('[data-eddup]');
+  if(hit&&edDupFound){
+    var c=edDupFound.hits[Number(hit.getAttribute('data-eddup'))];if(!c)return;
+    var other=c.b;
+    cmpOpen({cand:c,names:edDupFound.names,labelA:'Draft',labelB:'Existing',onOpenMatch:function(){
+      var idx=data.routes.findIndex(function(r){return r.id===other.id;});
+      if(idx>=0&&confirm('Open the existing route? What you typed here will be discarded.'))cmpRun('dup-edit',idx);
+    }});
+    return;
+  }
+  if(t.closest('#dlgBody'))edDupSchedule();
+},true);});
 function dupRouteBox(label,r){
   var stops=routeSequence(r).map(function(s){return esc(dupPlaceName(s.place))+(s.time?' <span class="muted">'+esc(fmtTime(s.time))+'</span>':'');}).join(' → ');
   return '<div style="border:1px solid #d6dce5;border-radius:10px;padding:10px"><b>'+label+': '+esc(dupPlaceName(r.from))+' → '+esc(dupPlaceName(r.to))+'</b>'+
@@ -2664,7 +2852,7 @@ function viewDuplicates(){
     return '<div class="card dup-card"><div><span class="badge '+(c.category==='exact'?'amber':'gray')+'">'+DUP_LABEL[c.category]+'</span> <b>'+c.score+'% match</b></div>'+
       '<div class="row2">'+dupRouteBox('A',a)+dupRouteBox('B',b)+'</div>'+
       '<ul>'+c.differences.map(function(d){return '<li>'+esc(d)+'</li>';}).join('')+'</ul>'+
-      '<div class="toolbar"><button class="btn sm" data-act="dup-edit" data-i="'+ia+'">Edit A</button><button class="btn sm" data-act="dup-edit" data-i="'+ib+'">Edit B</button>'+
+      '<div class="toolbar"><button class="btn sm primary" data-act="dup-compare" data-key="'+esc(c.key)+'">Compare</button><button class="btn sm" data-act="dup-edit" data-i="'+ia+'">Edit A</button><button class="btn sm" data-act="dup-edit" data-i="'+ib+'">Edit B</button>'+
       (dupState.filter==='ignored'?'<button class="btn sm" data-act="dup-unignore" data-key="'+esc(c.key)+'">Restore</button>':'<button class="btn sm" data-act="dup-ignore" data-key="'+esc(c.key)+'">Ignore</button>')+
       '<button class="btn sm danger" data-act="del-route" data-i="'+ib+'">Delete B</button><button class="btn sm danger" data-act="del-route" data-i="'+ia+'">Delete A</button></div></div>';
   }).join('');
@@ -3263,7 +3451,7 @@ function routeFormHtml() {
     edEndRow('To',routePlaceFields('to',r.to),'','fr_arrive',r.arrive)+'</div>'+
     '<button class="btn sm" data-act="add-stop">+ Add stop at end</button> '+
     '<button class="btn sm" data-act="circle-end" title="Circle route: end where it starts">&#10227; To = From</button> '+
-    '<button class="btn sm" data-act="circle-start" title="Circle route: start where it ends">&#10227; From = To</button>'+foot('save-route');
+    '<button class="btn sm" data-act="circle-start" title="Circle route: start where it ends">&#10227; From = To</button><div id="edDupWarn"></div>'+foot('save-route');
 }
 
 var adSubtab = 'my';
@@ -4078,7 +4266,7 @@ function renderModal() {
     $('#dlgTitle').textContent = editing.sourceCopy ? 'New Route · copied stops' : (editing.index < 0 ? 'Add ' : 'Edit ') + titles[editing.type];
     $('#dlgBody').innerHTML = { place: placeFormHtml, route: routeFormHtml }[editing.type]();
     ov.classList.add('show');
-    if(editing.type==='route')initRouteAutoTranslation();
+    if(editing.type==='route'){initRouteAutoTranslation();edDupSchedule();}
   } else {
     ov.classList.remove('show');
   }
@@ -4660,12 +4848,13 @@ document.addEventListener('click', async function (e) {
     else if (act === 'ocr-rotate') { ocrRotate(); }
     else if (act === 'ocr-uncrop') { photoState.crop=null; render(); }
     else if (act === 'ocr-open') { ocrOpenEditor(i); }
-    else if (act === 'dup-scan') { dupState.results=dupScanAll(dupState.reverse); render(); }
+    else if (act === 'dup-scan') { dupState.results=dupScanAll(dupState.reverse); render(); await dupSyncIgnored(); }
+    else if (act === 'dup-compare') { var ck=b.getAttribute('data-key'),cc=(dupState.results||[]).find(function(c){return c.key===ck;}); if(cc){var cur=function(r){return data.routes.find(function(x){return x.id===r.id;})||r;};cmpOpen({cand:Object.assign({},cc,{a:cur(cc.a),b:cur(cc.b)}),editable:true,ignored:dupIgnored().indexOf(ck)>=0});} }
     else if (act === 'dup-reverse') { dupState.reverse=!dupState.reverse; dupState.filter='all'; dupState.results=dupScanAll(dupState.reverse); render(); }
     else if (act === 'dup-filter') { dupState.filter=b.getAttribute('data-f'); render(); }
-    else if (act === 'dup-ignore') { dupSetIgnored(dupIgnored().concat(b.getAttribute('data-key'))); render(); toast('Route pair ignored on this browser. Restore it from the Ignored list.'); }
-    else if (act === 'dup-unignore') { var dk0=b.getAttribute('data-key'); dupSetIgnored(dupIgnored().filter(function(k){return k!==dk0;})); render(); }
-    else if (act === 'dup-clear-ignored') { dupSetIgnored([]); dupState.filter='all'; render(); }
+    else if (act === 'dup-ignore') { await dupChangeIgnored('add', b.getAttribute('data-key')); }
+    else if (act === 'dup-unignore') { await dupChangeIgnored('remove', b.getAttribute('data-key')); }
+    else if (act === 'dup-clear-ignored') { dupState.filter='all'; await dupChangeIgnored('clear'); }
     else if (act === 'dup-edit') { tab='routes'; editing={ type:'route', index:i, draft:JSON.parse(JSON.stringify(data.routes[i])) }; render(); }
     else if (act === 'new-route') { editing = { type: 'route', index: -1, draft: { stops: [] } }; render(); }
     else if (act === 'edit-route') { editing = { type: 'route', index: i, draft: JSON.parse(JSON.stringify(data.routes[i])) }; render(); }
