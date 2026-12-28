@@ -3151,7 +3151,7 @@ function viewPhotoRoute(){
   var html='<div class="bus-page-head"><div><h2>Photo to Route</h2><p class="muted">Read a timetable photo (Hindi, English or Punjabi), check the stops, then open the result in the route editor. Nothing is saved until you save the route there.</p></div></div>';
   html+='<div class="card"><input type="file" id="ocrFile" accept="image/*">';
   if(s.image)html+='<p class="muted">Drag on the photo to select only the timetable (optional).</p><canvas id="ocrCanvas" style="max-width:100%;touch-action:none;cursor:crosshair"></canvas>'+
-    '<div class="toolbar"><button class="btn" data-act="ocr-rotate">Rotate</button><button class="btn" data-act="ocr-uncrop">Use whole photo</button><button class="btn primary" data-act="ocr-scan"'+(s.busy?' disabled':'')+'>'+(s.busy?'Reading…':'Read photo')+'</button></div>';
+    '<div class="toolbar"><button class="btn" data-act="ocr-rotate">Rotate</button><button class="btn" data-act="ocr-uncrop">Use whole photo</button><button class="btn primary" data-act="ocr-scan"'+(s.busy?' disabled':'')+'>'+(s.busy?'Reading…':'Read photo')+'</button><button class="btn" data-act="ocr-clear"'+(s.busy?' disabled':'')+'>Clear photo &amp; result</button></div>';
   html+=(s.busy?'<p id="ocrStatus" class="muted">'+esc(s.status)+'</p>':'')+(s.error?'<div class="alert err">'+esc(s.error)+'</div>':'')+'</div>';
   if(s.routes){
     if(!s.routes.length)html+='<div class="card"><p class="muted">Text was read, but stops and times could not be separated. Crop closer to the table and try again.</p></div>';
@@ -4911,6 +4911,7 @@ document.addEventListener('click', async function (e) {
     else if (act === 'ocr-scan') { ocrScan(); }
     else if (act === 'ocr-rotate') { ocrRotate(); }
     else if (act === 'ocr-uncrop') { photoState.crop=null; render(); }
+    else if (act === 'ocr-clear') { if(!photoState.busy){ photoState={image:null,crop:null,busy:false,status:'',routes:null,raw:'',error:''}; render(); } }
     else if (act === 'ocr-open') { ocrOpenEditor(i); }
     else if (act === 'dup-scan') { dupState.results=dupScanAll(dupState.reverse); render(); await dupSyncIgnored(); }
     else if (act === 'dup-compare') { var ck=b.getAttribute('data-key'),cc=(dupState.results||[]).find(function(c){return c.key===ck;}); if(cc){var cur=function(r){return data.routes.find(function(x){return x.id===r.id;})||r;};cmpOpen({cand:Object.assign({},cc,{a:cur(cc.a),b:cur(cc.b)}),editable:true,ignored:dupIgnored().indexOf(ck)>=0});} }
