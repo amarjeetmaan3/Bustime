@@ -1643,6 +1643,70 @@ function pname(p) { var n=(p&&p.name)||{};return n.en||n.hi||n.pa||(p&&p.id)||''
 function sameRecordId(a,b) { return a != null && b != null && String(a).trim() === String(b).trim(); }
 function placeById(id) { return data.places.find(function(p){return sameRecordId(p.id,id);}); }
 function routeNameValue(prefix,lang){var el=document.querySelector('[data-route-name="'+prefix+'"][data-lang="'+lang+'"]');return el?String(el.value||'').trim():'';}
+// ---- same place identity rules as the Admin app
+function placeNorm(v){return String(v||'').normalize('NFC').replace(/[\u200B-\u200F\u202A-\u202E\u2060\uFEFF\u00AD]/g,'').toLowerCase().replace(/[!-\/:-@\[-`{-~\s\u00A0]+/g,' ').trim();}
+function placeOwnNames(p){var n=p.name||{};return [n.en,n.hi,n.pa].concat(p.aliases||[]).filter(Boolean);}
+// Every spelling a place answers to, including the English spelling of its Hindi/Punjabi names.
+function placeKeys(p){
+  var keys=[];
+  placeOwnNames(p).forEach(function(raw){keys.push(placeNorm(raw));if(hasIndicText(raw))keys.push(placeNorm(romanizeName(raw)));});
+  return keys.filter(Boolean);
+}
+function findPlaceByName(text,skip){
+  var key=placeNorm(text);if(!key)return null;
+  var list=(data.places||[]).filter(function(p){return p!==skip;});
+  var direct=list.find(function(p){return placeOwnNames(p).some(function(n){return placeNorm(n)===key;});});
+  if(direct)return direct;
+  var roman=hasIndicText(text)?placeNorm(romanizeName(text)):key;
+  return list.find(function(p){var k=placeKeys(p);return k.indexOf(key)>=0||k.indexOf(roman)>=0;})||null;
+}
+var PLACE_SUFFIX=/\b(?:bus stand|bus stop|bus adda|adda|stand|depot|depo|junction|jn|railway station|station|city|town|chowk|mod|more)\b|(?:बस\s*स्टैंड|बस\s*स्टैण्ड|बस\s*अड्डा|स्टैंड|अड्डा|डिपो|जंक्शन|रेलवे\s*स्टेशन|स्टेशन|चौक|मोड़|ਬੱਸ\s*ਸਟੈਂਡ|ਸਟੈਂਡ|ਅੱਡਾ|ਜੰਕਸ਼ਨ|ਸਟੇਸ਼ਨ|ਚੌਕ)$/gi;
+function placeCore(v){return placeNorm(v).replace(PLACE_SUFFIX,' ').replace(/\s+/g,' ').trim();}
+// Existing places that look like the typed name: same base name ("Bikaner Bus Stand") or a close spelling.
+function findSimilarPlaces(names,max,skip){
+  var exact=[],cores=[];
+  names.filter(Boolean).forEach(function(raw){
+    [raw].concat(hasIndicText(raw)?[romanizeName(raw)]:[]).forEach(function(v){
+      var n=placeNorm(v),c=placeCore(v);if(n)exact.push(n);if(c.length>=3)cores.push(c);
+    });
+  });
+  if(!exact.length)return [];
+  var threshold=cores.some(function(c){return c.length>=6;})?0.76:0.8,scored=[];
+  (data.places||[]).forEach(function(p){
+    if(p===skip)return;
+    var keys=placeKeys(p),other=keys.map(placeCore).filter(function(c){return c.length>=3;});
+    if(keys.some(function(k){return exact.indexOf(k)>=0;})){scored.push([p,1]);return;}
+    if(other.some(function(c){return cores.indexOf(c)>=0;})){scored.push([p,0.94]);return;}
+    var best=0;
+    (cores.length?cores:exact).forEach(function(t){(other.length?other:keys).forEach(function(o){
+      var a=t.replace(/ /g,''),b=o.replace(/ /g,'');
+      if(a.length<3||b.length<3||1-Math.abs(a.length-b.length)/Math.max(a.length,b.length)<0.72)return;
+      best=Math.max(best,dupSimilarity(a,b));
+    });});
+    if(best>=threshold)scored.push([p,best]);
+  });
+  return scored.sort(function(a,b){return b[1]-a[1];}).slice(0,max||2).map(function(x){return x[0];});
+}
+function edPlaceUpdate(){
+  var box=document.getElementById('edPlaceWarn');if(!box)return;
+  var keys=['from','to'].concat(Array.prototype.map.call(document.querySelectorAll('#stops .stoprow'),function(r){return r.getAttribute('data-route-stop');}));
+  var html=keys.map(function(key){
+    var names=['en','hi','pa'].map(function(c){return routeNameValue(key,c);}),typed=names[0]||names[1]||names[2];
+    if(typed.length<3||findPlaceByName(typed))return '';
+    var idEl=document.querySelector('[data-route-id="'+key+'"]'),kept=idEl&&idEl.value?placeById(idEl.value):null;
+    if(kept&&placeKeys(kept).indexOf(placeNorm(typed))>=0)return '';
+    var hits=findSimilarPlaces(names,2);if(!hits.length)return '';
+    return '<div class="ed-dup-hit">"'+esc(typed)+'" may already exist as: '+hits.map(function(p){return '<button type="button" class="btn sm" data-usep="'+esc(key)+'" data-id="'+esc(p.id)+'">Use '+esc(pname(p))+'</button>';}).join(' ')+'</div>';
+  }).join('');
+  if(html)html='<div class="alert warn"><b>Check new place names</b>'+html+'</div>';
+  if(box.innerHTML!==html)box.innerHTML=html;
+}
+function edUsePlace(key,id){
+  var p=placeById(id);if(!p)return;
+  var idEl=document.querySelector('[data-route-id="'+key+'"]');if(idEl)idEl.value=p.id;
+  ['en','hi','pa'].forEach(function(c){var el=document.querySelector('[data-route-name="'+key+'"][data-lang="'+c+'"]');if(el){clearTimeout(el._routeTranslateTimer);el.value=(p.name||{})[c]||'';el.dataset.autofilled=c==='en'?'false':'true';}});
+  setDirty(true);
+}
 function findByEnglish(english){
  var key=String(english||'').trim().toLocaleLowerCase();
  return (data.places||[]).find(function(p){return [(p.name||{}).en].concat(p.aliases||[]).some(function(n){return String(n||'').trim().toLocaleLowerCase()===key;});})||null;
@@ -1654,7 +1718,7 @@ function ensureRoutePlace(prefix){
  function norm(v){return String(v||'').trim().toLocaleLowerCase().replace(/\s+/g,' ');}
  var preferred=preferredId?placeById(preferredId):null;
  var unchanged=!!preferred&&norm((preferred.name||{})[lang])===norm(primary);
- var exact=data.places.find(function(p){return Object.keys(p.name||{}).some(function(code){return code===lang&&norm(p.name[code])===norm(primary);})||(p.aliases||[]).some(function(a){return norm(a)===norm(primary);});})||null;
+ var exact=findPlaceByName(primary);
  var spelled=!names.en&&hasIndicText(primary)?romanizeName(primary):'';
  if(!unchanged&&!exact&&spelled)exact=findByEnglish(spelled);
  var place=unchanged?preferred:exact,created=false;
@@ -2561,7 +2625,7 @@ var DUP_LABEL={exact:'Exact Duplicate',likely:'Likely Duplicate',similar:'Simila
 var DUP_PRIORITY={exact:4,likely:3,similar:2,reverse:1};
 var DUP_IGNORE_KEY='bustime_dup_ignored';
 var dupState={results:null,filter:'all',reverse:false};
-function dupKey(v){return String(v||'').trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'');}
+function dupKey(v){return String(v||'').normalize('NFC').trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+|[\u200B-\u200F\u2060\uFEFF\u00AD]+/gu,'');}
 function dupPairKey(a,b){return a<=b?a+'::'+b:b+'::'+a;}
 function dupMinutes(t){
   var m=String(t||'').trim().match(/^(\d{1,2}):([0-5]\d)(?:\s*(AM|PM))?$/i);if(!m)return null;
@@ -2807,6 +2871,7 @@ function edDupDraft(){
 }
 function edDupUpdate(){
   var box=document.getElementById('edDupWarn');if(!box||!editing||editing.type!=='route')return;
+  edPlaceUpdate();
   var d=edDupDraft(),hits=d.route.from&&d.route.to?dupMatchesFor(d.route,3):[];
   edDupFound={hits:hits,names:d.names};
   var html=hits.length?'<div class="alert warn"><b>Similar route already exists</b>'+hits.map(function(c,i){
@@ -2817,6 +2882,8 @@ function edDupUpdate(){
 function edDupSchedule(){clearTimeout(edDupTimer);edDupTimer=setTimeout(edDupUpdate,300);}
 ['input','change','click'].forEach(function(type){document.addEventListener(type,function(e){
   var t=e.target;if(!t||!t.closest||!editing||editing.type!=='route')return;
+  var use=type==='click'&&t.closest('[data-usep]');
+  if(use){edUsePlace(use.getAttribute('data-usep'),use.getAttribute('data-id'));edDupSchedule();return;}
   var hit=type==='click'&&t.closest('[data-eddup]');
   if(hit&&edDupFound){
     var c=edDupFound.hits[Number(hit.getAttribute('data-eddup'))];if(!c)return;
@@ -2987,7 +3054,7 @@ function ocrMatchPlace(raw){
     var n=dupKey(text);if(n.length<2)return null;
     var best=null,bestScore=0,threshold=0.8,exact=null;
     (data.places||[]).some(function(p){
-      var names=[p.id,(p.name||{}).en,(p.name||{}).hi,(p.name||{}).pa].concat(p.aliases||[]);
+      var names=[p.id].concat(placeOwnNames(p));names=names.concat(names.slice(1).filter(hasIndicText).map(romanizeName));
       return names.some(function(x,i){var k=dupKey(x);if(k&&k===n){exact=p;return true;}
         if(i&&k.length>=3&&1-Math.abs(n.length-k.length)/Math.max(n.length,k.length)>=0.74){var sim=dupSimilarity(n,k);if(sim>bestScore){bestScore=sim;best=p;threshold=n.length>=6&&k.length>=6?0.74:0.8;}}
         return false;});
@@ -3451,7 +3518,7 @@ function routeFormHtml() {
     edEndRow('To',routePlaceFields('to',r.to),'','fr_arrive',r.arrive)+'</div>'+
     '<button class="btn sm" data-act="add-stop">+ Add stop at end</button> '+
     '<button class="btn sm" data-act="circle-end" title="Circle route: end where it starts">&#10227; To = From</button> '+
-    '<button class="btn sm" data-act="circle-start" title="Circle route: start where it ends">&#10227; From = To</button><div id="edDupWarn"></div>'+foot('save-route');
+    '<button class="btn sm" data-act="circle-start" title="Circle route: start where it ends">&#10227; From = To</button><div id="edPlaceWarn"></div><div id="edDupWarn"></div>'+foot('save-route');
 }
 
 var adSubtab = 'my';
@@ -4219,12 +4286,7 @@ function ensureReviewedPlace(names, preferredId) {
   var preferredStillSame=!!preferred&&norm(preferredNames[lang])===norm(primary);
   if(!preferredStillSame&&preferred&&lang!=='en'&&clean.en&&norm(preferredNames.en)===norm(clean.en))preferredStillSame=true;
   var place=preferredStillSame?preferred:null;
-  if(!place){
-    place=data.places.find(function(p){
-      return Object.keys(p.name||{}).some(function(code){return code===lang&&norm(p.name[code])===norm(primary);})||
-        (p.aliases||[]).some(function(alias){return norm(alias)===norm(primary);});
-    })||null;
-  }
+  if(!place)place=findPlaceByName(primary);
   if(!place&&!clean.en&&hasIndicText(primary))place=findByEnglish(romanizeName(primary));
   if(!clean.en&&hasIndicText(primary)&&!(place&&place.name&&place.name.en))clean.en=romanizeName(primary);
   // If this is an existing-route correction and the admin has made the source
@@ -4822,13 +4884,15 @@ document.addEventListener('click', async function (e) {
       [['en','fp_en'], ['hi','fp_hi'], ['pa','fp_pa']].forEach(function (x) { if (val(x[1])) name[x[0]] = val(x[1]); });
       if (!Object.keys(name).length) { toast('Enter at least one name'); return; }
       // Same rule as the Admin app: one name belongs to one place.
-      var plain = function (v) { return String(v || '').trim().toLocaleLowerCase().replace(/[!-\/:-@\[-`{-~\s]+/g, ' ').trim(); };
-      var wanted = Object.keys(name).map(function (k) { return plain(name[k]); }).filter(Boolean);
       var current = editing.index < 0 ? null : data.places[editing.index];
-      var twin = data.places.find(function (other) {
-        return other !== current && ['en','hi','pa'].some(function (k) { var v = plain((other.name || {})[k]); return v && wanted.indexOf(v) >= 0; });
-      });
+      var aliases = val('fp_alias').split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+      var twin = null;
+      Object.keys(name).map(function (k) { return name[k]; }).concat(aliases).some(function (n) { twin = findPlaceByName(n, current); return !!twin; });
       if (twin) { toast('This place name is already used by "' + pname(twin) + '" (' + twin.id + ').'); return; }
+      if (!current) {
+        var near = findSimilarPlaces([name.en, name.hi, name.pa], 3);
+        if (near.length && !confirm('A similar place already exists: ' + near.map(pname).join(', ') + '.\n\nSave as a new place anyway?')) return;
+      }
       var p = editing.index < 0 ? {} : data.places[editing.index];
       var kind = val('fp_kind');
       if (editing.index < 0) {
