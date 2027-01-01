@@ -80,8 +80,9 @@ object CustomPopupManager {
             if (start.isNotBlank() && today < start || end.isNotBlank() && today > end) return@Thread
             val posterUrl = config.optString("poster_url").trim()
             val hasPosterUrl = posterUrl.startsWith("https://") || posterUrl.startsWith("http://")
-            if (!hasPosterUrl && !isAppUpdate) return@Thread
-            val bitmap = if (hasPosterUrl) {
+            if (!isAppUpdate && !hasPosterUrl) return@Thread
+            // For App Update campaigns, never download or display the old advertisement poster.
+            val bitmap = if (!isAppUpdate && hasPosterUrl) {
                 try {
                     val imgConn = (URL(posterUrl).openConnection() as HttpURLConnection).apply {
                         connectTimeout = 7000
@@ -212,10 +213,144 @@ object CustomPopupManager {
             close.alpha = 0.5f
         }
 
+        val dialog = AlertDialog.Builder(activity).setView(root).create()
         val cardW: Int
-        if (bitmap != null) {
+        if (isAppUpdate) {
+            // Dedicated Play Store-style update card (never uses the old advertisement poster).
+            cardW = minOf(maxW, px(336))
+            val cardRadius = px(20).toFloat()
+            val surfaceColor = androidx.core.content.ContextCompat.getColor(activity, R.color.surface)
+            val dividerColor = androidx.core.content.ContextCompat.getColor(activity, R.color.divider)
+            val textPrimary = androidx.core.content.ContextCompat.getColor(activity, R.color.textPrimary)
+            val textSecondary = androidx.core.content.ContextCompat.getColor(activity, R.color.textSecondary)
+
+            val updateCard = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(surfaceColor)
+                    cornerRadius = cardRadius
+                    setStroke(px(1), dividerColor)
+                }
+                outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: android.graphics.Outline) {
+                        outline.setRoundRect(0, 0, view.width, view.height, cardRadius)
+                    }
+                }
+                clipToOutline = true
+                elevation = px(8).toFloat()
+            }
+
+            // Hero artwork header with emerald "App Update" pill (top-left) and close button (top-right).
+            val hero = android.widget.FrameLayout(activity)
+            hero.addView(
+                ImageView(activity).apply {
+                    setImageResource(R.drawable.img_update_banner)
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    contentDescription = activity.getString(R.string.ad_app_update_badge)
+                },
+                android.widget.FrameLayout.LayoutParams(
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+            hero.addView(
+                TextView(activity).apply {
+                    text = activity.getString(R.string.ad_app_update_badge)
+                    textSize = 11.5f
+                    setTextColor(android.graphics.Color.WHITE)
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    setPadding(px(10), px(5), px(10), px(5))
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(0xE6137A55.toInt())
+                        cornerRadius = px(12).toFloat()
+                    }
+                },
+                android.widget.FrameLayout.LayoutParams(
+                    android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                    android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP or Gravity.START
+                ).apply {
+                    topMargin = px(12)
+                    marginStart = px(12)
+                }
+            )
+            hero.addView(
+                close,
+                android.widget.FrameLayout.LayoutParams(px(48), px(48), Gravity.TOP or Gravity.END).apply {
+                    topMargin = px(4)
+                    marginEnd = px(4)
+                }
+            )
+            updateCard.addView(hero, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(164)))
+
+            val body = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(px(22), px(18), px(22), px(20))
+            }
+            body.addView(TextView(activity).apply {
+                text = activity.getString(R.string.ad_update_title)
+                gravity = Gravity.CENTER
+                textSize = 19.5f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTextColor(textPrimary)
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = px(6)
+            })
+
+            val latestCode = config.optLong("latest_version_code", 0L)
+            if (latestCode > 0L) {
+                body.addView(TextView(activity).apply {
+                    text = "Build #$latestCode"
+                    textSize = 11.5f
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    setTextColor(0xFF137A55.toInt())
+                    setPadding(px(10), px(3), px(10), px(3))
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(0x1F137A55)
+                        cornerRadius = px(999).toFloat()
+                    }
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = px(10)
+                })
+            }
+
+            val updateMsg = config.optString("update_message").trim()
+                .ifBlank { activity.getString(R.string.ad_update_default_message) }
+            body.addView(TextView(activity).apply {
+                text = updateMsg
+                gravity = Gravity.CENTER
+                textSize = 14f
+                setLineSpacing(px(3).toFloat(), 1f)
+                setTextColor(textSecondary)
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = px(18)
+            })
+
+            val updateLabel = config.optString("update_label").trim()
+                .ifBlank { activity.getString(R.string.ad_update_button) }
+            body.addView(Button(activity).apply {
+                text = updateLabel
+                isAllCaps = false
+                setTextColor(android.graphics.Color.WHITE)
+                textSize = 15f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                minHeight = px(48)
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(0xFF137A55.toInt())
+                    cornerRadius = px(14).toFloat()
+                }
+                setOnClickListener {
+                    openPlayStoreListing(activity)
+                    dialog.dismiss()
+                }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(48)))
+
+            updateCard.addView(body, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            root.addView(updateCard, LinearLayout.LayoutParams(cardW, LinearLayout.LayoutParams.WRAP_CONTENT))
+        } else if (bitmap != null) {
             // Fit the poster frame to the bitmap's exact aspect ratio so there are no empty gaps
-            // and the close button / badge always hug the actual photo corners.
+            // and the close button / Sponsored badge always hug the actual photo corners.
             val imgW = bitmap.width.coerceAtLeast(1).toFloat()
             val imgH = bitmap.height.coerceAtLeast(1).toFloat()
             val scale = minOf(maxW / imgW, maxH / imgH)
@@ -240,7 +375,7 @@ object CustomPopupManager {
             val poster = ImageView(activity).apply {
                 setImageBitmap(bitmap)
                 scaleType = ImageView.ScaleType.FIT_CENTER
-                contentDescription = activity.getString(if (isAppUpdate) R.string.ad_app_update_badge else R.string.ad_sponsored)
+                contentDescription = activity.getString(R.string.ad_sponsored)
             }
             posterFrame.addView(
                 poster,
@@ -250,15 +385,14 @@ object CustomPopupManager {
                 )
             )
 
-            // Visible "Sponsored" / "App Update" label anchored inside the photo's top-left corner.
             val badgeLabel = TextView(activity).apply {
-                text = activity.getString(if (isAppUpdate) R.string.ad_app_update_badge else R.string.ad_sponsored)
+                text = activity.getString(R.string.ad_sponsored)
                 textSize = 11f
                 setTextColor(android.graphics.Color.WHITE)
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
                 setPadding(px(9), px(4), px(9), px(4))
                 background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(if (isAppUpdate) 0xD9137A55.toInt() else 0xB8000000.toInt())
+                    setColor(0xB8000000.toInt())
                     cornerRadius = px(10).toFloat()
                 }
             }
@@ -283,93 +417,8 @@ object CustomPopupManager {
             )
 
             root.addView(posterFrame, LinearLayout.LayoutParams(posterW, posterH))
-            if (isAppUpdate) {
-                val msg = config.optString("update_message").trim()
-                if (msg.isNotBlank()) {
-                    root.addView(TextView(activity).apply {
-                        text = msg
-                        gravity = Gravity.CENTER
-                        textSize = 13.5f
-                        setTextColor(androidx.core.content.ContextCompat.getColor(activity, R.color.textPrimary))
-                        setPadding(px(14), px(10), px(14), px(10))
-                        background = android.graphics.drawable.GradientDrawable().apply {
-                            setColor(androidx.core.content.ContextCompat.getColor(activity, R.color.surface))
-                            cornerRadius = px(12).toFloat()
-                        }
-                    }, LinearLayout.LayoutParams(posterW, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                        topMargin = px(8)
-                    })
-                }
-            }
         } else {
-            // Built-in clean Material update card when no poster image is provided for app_update.
-            cardW = minOf(maxW, px(320))
-            val updateFrame = android.widget.FrameLayout(activity).apply {
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(androidx.core.content.ContextCompat.getColor(activity, R.color.surface))
-                    cornerRadius = cornerRadiusPx
-                    setStroke(px(1), androidx.core.content.ContextCompat.getColor(activity, R.color.divider))
-                }
-                elevation = px(6).toFloat()
-            }
-            val body = LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
-                setPadding(px(22), px(28), px(22), px(20))
-            }
-            body.addView(ImageView(activity).apply {
-                setImageResource(R.drawable.ic_launcher)
-                contentDescription = activity.getString(R.string.app_name)
-            }, LinearLayout.LayoutParams(px(64), px(64)).apply { bottomMargin = px(12) })
-
-            body.addView(TextView(activity).apply {
-                text = activity.getString(R.string.ad_app_update_badge)
-                textSize = 11f
-                setTextColor(android.graphics.Color.WHITE)
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
-                setPadding(px(10), px(4), px(10), px(4))
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(0xFF137A55.toInt())
-                    cornerRadius = px(10).toFloat()
-                }
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = px(10)
-            })
-
-            body.addView(TextView(activity).apply {
-                text = activity.getString(R.string.ad_update_title)
-                gravity = Gravity.CENTER
-                textSize = 18f
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
-                setTextColor(androidx.core.content.ContextCompat.getColor(activity, R.color.textPrimary))
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = px(8)
-            })
-
-            val updateMsg = config.optString("update_message").trim()
-                .ifBlank { activity.getString(R.string.ad_update_default_message) }
-            body.addView(TextView(activity).apply {
-                text = updateMsg
-                gravity = Gravity.CENTER
-                textSize = 14f
-                setTextColor(androidx.core.content.ContextCompat.getColor(activity, R.color.textSecondary))
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-
-            updateFrame.addView(
-                body,
-                android.widget.FrameLayout.LayoutParams(
-                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                    android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
-                )
-            )
-            updateFrame.addView(
-                close,
-                android.widget.FrameLayout.LayoutParams(px(48), px(48), Gravity.TOP or Gravity.END).apply {
-                    topMargin = px(4)
-                    marginEnd = px(4)
-                }
-            )
-            root.addView(updateFrame, LinearLayout.LayoutParams(cardW, LinearLayout.LayoutParams.WRAP_CONTENT))
+            return
         }
 
         val actions = LinearLayout(activity).apply {
@@ -396,15 +445,7 @@ object CustomPopupManager {
                 setMargins(px(3), px(8), px(3), 0)
             })
         }
-        val dialog = AlertDialog.Builder(activity).setView(root).create()
-        if (isAppUpdate) {
-            val updateLabel = config.optString("update_label").trim()
-                .ifBlank { activity.getString(R.string.ad_update_button) }
-            action(updateLabel, true) {
-                openPlayStoreListing(activity)
-                dialog.dismiss()
-            }
-        } else {
+        if (!isAppUpdate) {
             val targetKind = config.optString("target_kind", "route").ifBlank { "route" }
             val targetId = config.optString("target_id").ifBlank { config.optString("route_id") }
             val defaultLabel = when (targetKind) {
