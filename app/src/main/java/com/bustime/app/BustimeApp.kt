@@ -2,10 +2,12 @@ package com.bustime.app
 
 import android.app.Activity
 import android.app.Application
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.view.ViewGroup
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
 
@@ -17,6 +19,8 @@ import androidx.core.view.updatePadding
 class BustimeApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        // Apply saved System / Light / Dark preference before the first screen renders.
+        com.bustime.app.utils.ThemeHelper.apply(this)
         // Load cached ticker/content settings from disk immediately so HomeActivity never waits to show them.
         com.bustime.app.data.RemoteContentSettings.init(this)
         // Fetch ad settings in the background now so the first route tap never waits for the network.
@@ -24,6 +28,15 @@ class BustimeApp : Application() {
         if (Build.VERSION.SDK_INT >= 29) {
             registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
                 override fun onActivityPostCreated(activity: Activity, savedInstanceState: Bundle?) {
+                    val isDark = (activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                        Configuration.UI_MODE_NIGHT_YES
+                    val isEdgeToEdge = Build.VERSION.SDK_INT >= 35
+                    WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
+                        // On API 35+, edge-to-edge draws the window bg (@color/bgScreen) behind the status bar;
+                        // on older APIs, statusBarColor is dark indigo (@color/heroStart).
+                        isAppearanceLightStatusBars = if (isEdgeToEdge) !isDark else false
+                        isAppearanceLightNavigationBars = !isDark
+                    }
                     val content = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
                     ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
                         val bars = insets.getInsets(

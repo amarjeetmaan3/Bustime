@@ -15,12 +15,14 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import com.bustime.app.R
 import com.bustime.app.ui.common.applyBouncyPress
 import com.bustime.app.utils.LanguageHelper
+import com.bustime.app.utils.ThemeHelper
 import com.google.android.material.button.MaterialButton
 
 /** Settings landing page. Check Updates opens Bustime's Google Play listing. */
@@ -55,9 +57,9 @@ class SettingsActivity : AppCompatActivity() {
             imageTintList = ColorStateList.valueOf(Color.WHITE)
             background = null
             contentDescription = getString(R.string.back)
-            setPadding(dp(10), dp(10), dp(10), dp(10))
+            setPadding(dp(12), dp(12), dp(12), dp(12))
             setOnClickListener { finish() }
-        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
         headerBar.addView(TextView(this).apply {
             text = when (language) { "hi" -> "सेटिंग्स"; "pa" -> "ਸੈਟਿੰਗਾਂ"; else -> "Settings" }
             textSize = 20f
@@ -72,7 +74,14 @@ class SettingsActivity : AppCompatActivity() {
             setPadding(dp(16), dp(18), dp(16), dp(24))
         }
 
-        fun addSettingCard(label: String, iconRes: Int, squircleRes: Int, iconTint: Int, onClick: () -> Unit) {
+        fun addSettingCard(
+            label: String,
+            iconRes: Int,
+            squircleRes: Int,
+            iconTint: Int,
+            subtitle: String? = null,
+            onClick: () -> Unit
+        ) {
             val shape = GradientDrawable().apply {
                 setColor(surface)
                 cornerRadius = dp(22).toFloat()
@@ -99,12 +108,24 @@ class SettingsActivity : AppCompatActivity() {
             }, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
             row.addView(iconHolder, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(14) })
 
-            row.addView(TextView(this).apply {
+            val textCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            textCol.addView(TextView(this).apply {
                 text = label
                 textSize = 16f
                 typeface = Typeface.create(bodyFont, Typeface.BOLD)
                 setTextColor(textPrimary)
-            }, LinearLayout.LayoutParams(0, -2, 1f))
+            })
+            if (!subtitle.isNullOrBlank()) {
+                textCol.addView(TextView(this).apply {
+                    text = subtitle
+                    textSize = 13f
+                    typeface = Typeface.create(bodyFont, Typeface.NORMAL)
+                    setTextColor(textSecondary)
+                }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
+            }
+            row.addView(textCol, LinearLayout.LayoutParams(0, -2, 1f))
             row.addView(ImageView(this).apply {
                 setImageResource(R.drawable.ic_chevron_right)
                 imageTintList = ColorStateList.valueOf(textSecondary)
@@ -113,11 +134,26 @@ class SettingsActivity : AppCompatActivity() {
             root.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
         }
 
+        val currentThemeLabel = when (ThemeHelper.current(this)) {
+            ThemeHelper.MODE_LIGHT -> getString(R.string.theme_light)
+            ThemeHelper.MODE_DARK -> getString(R.string.theme_dark)
+            else -> getString(R.string.theme_system)
+        }
         addSettingCard(
-            when (language) { "hi" -> "अपडेट चेक करें"; "pa" -> "ਅੱਪਡੇਟ ਚੈੱਕ ਕਰੋ"; else -> "Check Updates" },
-            R.drawable.ic_refresh,
-            R.drawable.bg_squircle_indigo,
-            primary
+            label = getString(R.string.settings_theme),
+            iconRes = R.drawable.ic_moon_night,
+            squircleRes = R.drawable.bg_squircle_indigo,
+            iconTint = primary,
+            subtitle = currentThemeLabel
+        ) {
+            showThemeDialog()
+        }
+
+        addSettingCard(
+            label = when (language) { "hi" -> "अपडेट चेक करें"; "pa" -> "ਅੱਪਡੇਟ ਚੈੱਕ ਕਰੋ"; else -> "Check Updates" },
+            iconRes = R.drawable.ic_refresh,
+            squircleRes = R.drawable.bg_squircle_indigo,
+            iconTint = primary
         ) {
             openPlayStoreListing()
         }
@@ -133,6 +169,27 @@ class SettingsActivity : AppCompatActivity() {
 
         outer.addView(ScrollView(this).apply { addView(root) }, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(outer)
+    }
+
+    private fun showThemeDialog() {
+        val modes = arrayOf(ThemeHelper.MODE_SYSTEM, ThemeHelper.MODE_LIGHT, ThemeHelper.MODE_DARK)
+        val labels = arrayOf(
+            getString(R.string.theme_system),
+            getString(R.string.theme_light),
+            getString(R.string.theme_dark)
+        )
+        val currentIndex = modes.indexOf(ThemeHelper.current(this)).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle(R.string.theme_dialog_title)
+            .setSingleChoiceItems(labels, currentIndex) { dialog, which ->
+                val chosen = modes[which]
+                dialog.dismiss()
+                if (chosen != ThemeHelper.current(this)) {
+                    ThemeHelper.setMode(this, chosen)
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun openPlayStoreListing() {

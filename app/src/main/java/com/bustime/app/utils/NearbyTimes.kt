@@ -10,13 +10,21 @@ import com.bustime.app.models.RouteStop
 object NearbyTimes {
     data class Nearby(val placeId: String, val time: String)
 
-    fun find(stops: List<RouteStop>?, placeId: String, preferBefore: Boolean, exclude: String? = null): Nearby? {
+    fun find(
+        stops: List<RouteStop>?,
+        placeId: String,
+        preferBefore: Boolean,
+        exclude: String? = null,
+        minIndex: Int = 0,
+        maxIndex: Int = Int.MAX_VALUE
+    ): Nearby? {
         if (stops.isNullOrEmpty()) return null
         val index = if (preferBefore) stops.indexOfFirst { it.placeId == placeId } else stops.indexOfLast { it.placeId == placeId }
         if (index < 0) return null
         for (distance in 1 until stops.size) {
             val order = if (preferBefore) listOf(index - distance, index + distance) else listOf(index + distance, index - distance)
             for (i in order) {
+                if (i < minIndex || i > maxIndex) continue
                 val stop = stops.getOrNull(i) ?: continue
                 if (stop.placeId == placeId || stop.placeId == exclude) continue
                 val time = stop.time

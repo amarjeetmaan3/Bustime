@@ -179,13 +179,19 @@ class SearchActivity : AppCompatActivity() {
                 AnalyticsHelper.logSearchEvent(this@SearchActivity, fromId, toId, "bus")
                 val results = repo.searchBusRoutes(fromId, toId)
                 val nearFrom = results.associate { result ->
+                    val routeStops = stopsByRoute[result.routeId]
+                    val toIdx = routeStops?.indexOfLast { it.placeId == toId } ?: -1
+                    val maxIdx = if (toIdx > 0) toIdx - 1 else Int.MAX_VALUE
                     result.routeId to if (result.fromTime.isNullOrBlank()) {
-                        NearbyTimes.find(stopsByRoute[result.routeId], fromId, true, toId)
+                        NearbyTimes.find(routeStops, fromId, true, toId, maxIndex = maxIdx)
                     } else null
                 }
                 val nearTo = results.associate { result ->
+                    val routeStops = stopsByRoute[result.routeId]
+                    val fromIdx = routeStops?.indexOfFirst { it.placeId == fromId } ?: -1
+                    val minIdx = if (fromIdx >= 0) fromIdx + 1 else 0
                     result.routeId to if (result.toTime.isNullOrBlank()) {
-                        NearbyTimes.find(stopsByRoute[result.routeId], toId, false, fromId)
+                        NearbyTimes.find(routeStops, toId, false, fromId, minIndex = minIdx)
                     } else null
                 }
                 val names = repo.getPlacesById(
@@ -270,9 +276,10 @@ class SearchActivity : AppCompatActivity() {
 
             adapter.submit(shown)
             val first = glowIndexes.minOrNull()
-            if (first != null && first >= 2) {
+            val initialAnchor = if (first != null && first >= 2) first - 1 else 0
+            if (initialAnchor > 0) {
                 recycler.post {
-                    (recycler.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(first - 1, 0)
+                    (recycler.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(initialAnchor, 0)
                 }
             }
             recycler.scheduleLayoutAnimation()
@@ -280,7 +287,7 @@ class SearchActivity : AppCompatActivity() {
             tvEmpty.visibility = if (shown.isEmpty()) View.VISIBLE else View.GONE
             tvLegend.visibility = if (shown.isEmpty()) View.GONE else View.VISIBLE
             if (shown.isNotEmpty()) {
-                AdMobAdsManager.loadNativeAds(this@SearchActivity, shown.size) { nativeAds, _ ->
+                AdMobAdsManager.loadNativeAds(this@SearchActivity, shown.size, initialAnchor) { nativeAds, _ ->
                     if (!isFinishing && !isDestroyed && nativeAds.isNotEmpty()) {
                         adapter.submit(shown, nativeAds)
                     }

@@ -286,7 +286,17 @@
     <string name="ad_unsupported_target">यह विज्ञापन लक्ष्य समर्थित नहीं है।</string>
     <string name="ad_learn_more">और जानें</string>
     <string name="ad_check_route">रूट देखें</string>
+    <string name="ad_app_update_badge">ऐप अपडेट</string>
+    <string name="ad_update_title">नया वर्ज़न उपलब्ध है</string>
+    <string name="ad_update_default_message">नए फ़ीचर्स और सुधारों के लिए Google Play Store से ऐप अपडेट करें।</string>
+    <string name="ad_update_button">Play Store से अपडेट करें</string>
+    <string name="ad_update_close">अपडेट विंडो बंद करें</string>
     <string name="menu_settings">सेटिंग्स</string>
+    <string name="settings_theme">थीम</string>
+    <string name="theme_dialog_title">थीम चुनें</string>
+    <string name="theme_system">सिस्टम डिफ़ॉल्ट</string>
+    <string name="theme_light">लाइट (दिन)</string>
+    <string name="theme_dark">डार्क (रात)</string>
     <string name="form_privacy_notice">आपकी जानकारी का उपयोग केवल आपके अनुरोध की समीक्षा और जवाब देने के लिए होता है।</string>
     <string name="time_na">समय उपलब्ध नहीं</string>
     <string name="nearby_stop_time">पास का पड़ाव: %1$s पर %2$s</string>

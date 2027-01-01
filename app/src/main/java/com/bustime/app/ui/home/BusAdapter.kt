@@ -1,5 +1,8 @@
 package com.bustime.app.ui.home
 
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Typeface
 import android.text.SpannableStringBuilder
 import android.text.style.RelativeSizeSpan
@@ -276,77 +279,45 @@ class BusAdapter(private val onClick: (BusItem) -> Unit) : RecyclerView.Adapter<
         val secondary = ContextCompat.getColor(container.context, R.color.textSecondary)
         val muted = ContextCompat.getColor(container.context, R.color.textMuted)
 
-        stops.forEachIndexed { index, stop ->
+        val wrapper = FrameLayout(container.context).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        // Draw the rail segments, direction chevrons, and stop dots on one Canvas
+        // so every arrow sits mathematically centered on the line (no font-metric
+        // shift or clipping at column boundaries) and the rail never crosses inside
+        // a hollow user-stop circle or extends past the outer stops.
+        val trackView = RouteStripTrackView(
+            context = container.context,
+            stops = stops,
+            railColor = rail,
+            arrowColor = muted,
+            userStopColor = primary,
+            nearbyStopColor = amber
+        ).apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(18), Gravity.TOP
+            )
+        }
+        wrapper.addView(trackView)
+
+        val columnsRow = LinearLayout(container.context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(20) }
+        }
+
+        stops.forEach { stop ->
             val column = LinearLayout(container.context).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
-            val track = FrameLayout(container.context).apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(18)
-                )
-            }
-            if (stops.size > 1) {
-                val line = View(container.context).apply {
-                    setBackgroundColor(rail)
-                    val left = if (index == 0) dp(42) else 0
-                    val right = if (index == stops.lastIndex) dp(42) else 0
-                    layoutParams = FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, dp(2), Gravity.CENTER_VERTICAL
-                    ).apply {
-                        leftMargin = left
-                        rightMargin = right
-                    }
-                }
-                track.addView(line)
-
-                // Direction arrows (left to right) on the line, evenly spaced: 1 at the quarter point
-                // (centre of the right half of this column), 1 at the middle (right edge of this column)
-                // and 1 at the three-quarter point (centre of the left half of the next column).
-                fun arrow(gravity: Int) = TextView(container.context).apply {
-                    text = "\u203A"
-                    setTextColor(muted)
-                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16f)
-                    typeface = Typeface.create("sans-serif", Typeface.BOLD)
-                    includeFontPadding = false
-                    this.gravity = Gravity.CENTER
-                    layoutParams = FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, gravity
-                    )
-                }
-                fun half(vararg gravities: Int) = FrameLayout(container.context).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
-                    gravities.forEach { addView(arrow(it)) }
-                }
-                val arrows = LinearLayout(container.context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    layoutParams = FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                    addView(if (index > 0) half(Gravity.CENTER) else half())
-                    addView(
-                        if (index < stops.lastIndex) half(Gravity.CENTER, Gravity.END or Gravity.CENTER_VERTICAL) else half()
-                    )
-                }
-                track.addView(arrows)
-            }
-            val dot = View(container.context).apply {
-                val shape = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    if (stop.isUserStop) {
-                        setColor(android.graphics.Color.TRANSPARENT)
-                        setStroke(dp(3), primary)
-                    } else {
-                        setColor(amber)
-                        setStroke(dp(1), amber)
-                    }
-                }
-                background = shape
-                layoutParams = FrameLayout.LayoutParams(dp(11), dp(11), Gravity.CENTER)
-            }
-            track.addView(dot)
-            column.addView(track)
 
             val name = TextView(container.context).apply {
                 text = stop.name
@@ -359,7 +330,7 @@ class BusAdapter(private val onClick: (BusItem) -> Unit) : RecyclerView.Adapter<
                 minHeight = dp(38)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = dp(2) }
+                )
             }
             column.addView(name)
 
@@ -390,7 +361,96 @@ class BusAdapter(private val onClick: (BusItem) -> Unit) : RecyclerView.Adapter<
                 ).apply { topMargin = dp(1) }
             }
             column.addView(time)
-            container.addView(column)
+            columnsRow.addView(column)
+        }
+        wrapper.addView(columnsRow)
+        container.addView(wrapper)
+    }
+
+    private class RouteStripTrackView(
+        context: android.content.Context,
+        private val stops: List<RouteStripStop>,
+        railColor: Int,
+        arrowColor: Int,
+        private val userStopColor: Int,
+        private val nearbyStopColor: Int
+    ) : View(context) {
+        private val density = context.resources.displayMetrics.density
+        private fun dpF(value: Float) = value * density
+
+        private val railPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = railColor
+            style = Paint.Style.STROKE
+            strokeWidth = dpF(2f)
+            strokeCap = Paint.Cap.ROUND
+        }
+
+        private val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = arrowColor
+            style = Paint.Style.STROKE
+            strokeWidth = dpF(1.75f)
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
+        private val userDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = userStopColor
+            style = Paint.Style.STROKE
+            strokeWidth = dpF(2.8f)
+        }
+
+        private val nearbyDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = nearbyStopColor
+            style = Paint.Style.FILL
+        }
+
+        private val arrowPath = Path()
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val count = stops.size
+            if (count == 0 || width == 0 || height == 0) return
+
+            val cy = height / 2f
+            val colW = width.toFloat() / count
+            val outerR = dpF(5.5f)
+            val railGap = outerR + dpF(1f)
+            val halfW = dpF(2.6f)
+            val halfH = dpF(4.1f)
+
+            // Rail segments and centered chevrons between adjacent stop dots
+            for (i in 0 until count - 1) {
+                val x1 = colW * (i + 0.5f) + railGap
+                val x2 = colW * (i + 1.5f) - railGap
+                if (x2 <= x1) continue
+
+                canvas.drawLine(x1, cy, x2, cy, railPaint)
+
+                val segW = x2 - x1
+                val fractions = when {
+                    segW >= dpF(48f) -> floatArrayOf(0.25f, 0.5f, 0.75f)
+                    segW >= dpF(18f) -> floatArrayOf(0.5f)
+                    else -> floatArrayOf()
+                }
+                for (f in fractions) {
+                    val ax = x1 + segW * f
+                    arrowPath.reset()
+                    arrowPath.moveTo(ax - halfW, cy - halfH)
+                    arrowPath.lineTo(ax + halfW, cy)
+                    arrowPath.lineTo(ax - halfW, cy + halfH)
+                    canvas.drawPath(arrowPath, arrowPaint)
+                }
+            }
+
+            // Stop dots centered on each column
+            stops.forEachIndexed { i, stop ->
+                val cx = colW * (i + 0.5f)
+                if (stop.isUserStop) {
+                    canvas.drawCircle(cx, cy, outerR - userDotPaint.strokeWidth / 2f, userDotPaint)
+                } else {
+                    canvas.drawCircle(cx, cy, outerR, nearbyDotPaint)
+                }
+            }
         }
     }
 
