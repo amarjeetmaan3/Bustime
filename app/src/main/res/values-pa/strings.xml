@@ -286,11 +286,6 @@
     <string name="ad_unsupported_target">ਇਹ ਇਸ਼ਤਿਹਾਰ ਟੀਚਾ ਸਮਰਥਿਤ ਨਹੀਂ ਹੈ।</string>
     <string name="ad_learn_more">ਹੋਰ ਜਾਣੋ</string>
     <string name="ad_check_route">ਰੂਟ ਵੇਖੋ</string>
-    <string name="ad_app_update_badge">ਐਪ ਅੱਪਡੇਟ</string>
-    <string name="ad_update_title">ਨਵਾਂ ਵਰਜ਼ਨ ਉਪਲਬਧ ਹੈ</string>
-    <string name="ad_update_default_message">ਨਵੇਂ ਫ਼ੀਚਰਾਂ ਅਤੇ ਸੁਧਾਰਾਂ ਲਈ Google Play Store ਤੋਂ ਐਪ ਅੱਪਡੇਟ ਕਰੋ।</string>
-    <string name="ad_update_button">Play Store ਤੋਂ ਅੱਪਡੇਟ ਕਰੋ</string>
-    <string name="ad_update_close">ਅੱਪਡੇਟ ਵਿੰਡੋ ਬੰਦ ਕਰੋ</string>
     <string name="menu_settings">ਸੈਟਿੰਗਾਂ</string>
     <string name="settings_theme">ਥੀਮ</string>
     <string name="theme_dialog_title">ਥੀਮ ਚੁਣੋ</string>

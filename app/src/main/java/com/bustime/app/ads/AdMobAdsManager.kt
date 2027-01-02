@@ -63,9 +63,7 @@ data class AdConfig(
     val appOpenUnitId: String = "",
     val myEnabled: Boolean = false,
     val myEveryOpen: Boolean = false,
-    val myMaxPerDay: Int = 1,
-    val myCategory: String = "general",
-    val myLatestVersionCode: Long = 0L
+    val myMaxPerDay: Int = 1
 )
 
 /** Google AdMob ads with the Google UMP consent flow. CustomPopupManager (own campaigns) is untouched. */
@@ -237,9 +235,7 @@ object AdMobAdsManager {
                     appOpenUnitId = cfg.optString("app_open_unit_id").trim().ifBlank { LIVE_APP_OPEN },
                     myEnabled = myCfg.optBoolean("enabled", false),
                     myEveryOpen = myCfg.optBoolean("every_open", false),
-                    myMaxPerDay = myCfg.optInt("max_per_day", 1).coerceIn(1, 50),
-                    myCategory = myCfg.optString("category", "general").ifBlank { "general" },
-                    myLatestVersionCode = myCfg.optLong("latest_version_code", 0L)
+                    myMaxPerDay = myCfg.optInt("max_per_day", 1).coerceIn(1, 50)
                 )
             } finally {
                 connection.disconnect()
@@ -273,31 +269,6 @@ object AdMobAdsManager {
             if (config.myEnabled && config.myEveryOpen) {
                 onShowCustomPopup {}
                 return@refresh
-            }
-            // App Update notice: when configured for an outdated version, check the daily cap
-            // without waiting for first-3-opens or an AdMob launch-cycle slot.
-            if (config.myEnabled && config.myCategory == "app_update") {
-                val installedCode = try {
-                    val info = activity.packageManager.getPackageInfo(activity.packageName, 0)
-                    androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(info)
-                } catch (_: Exception) { 0L }
-                val needsUpdate = config.myLatestVersionCode <= 0L || installedCode < config.myLatestVersionCode
-                if (needsUpdate) {
-                    val prefs = activity.getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE)
-                    val today = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
-                    val savedDay = prefs.getString("custom_popup_last_day", "")
-                    val shownToday = if (savedDay == today) prefs.getInt("custom_popup_shown_count", 1) else 0
-                    val maxPerDay = config.myMaxPerDay.coerceIn(1, 50)
-                    if (shownToday < maxPerDay) {
-                        onShowCustomPopup {
-                            prefs.edit()
-                                .putString("custom_popup_last_day", today)
-                                .putInt("custom_popup_shown_count", shownToday + 1)
-                                .apply()
-                        }
-                    }
-                    return@refresh
-                }
             }
             val cycle = config.launchCycleEvery.coerceIn(1, 20)
             val prefs = activity.getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE)

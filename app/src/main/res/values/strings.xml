@@ -288,11 +288,6 @@
     <string name="ad_unsupported_target">Unsupported advertisement target.</string>
     <string name="ad_learn_more">Learn more</string>
     <string name="ad_check_route">Check Route</string>
-    <string name="ad_app_update_badge">App Update</string>
-    <string name="ad_update_title">New version available</string>
-    <string name="ad_update_default_message">Update from Google Play Store for the latest features and improvements.</string>
-    <string name="ad_update_button">Update on Play Store</string>
-    <string name="ad_update_close">Close update prompt</string>
     <string name="menu_settings">Settings</string>
     <string name="settings_theme">Theme</string>
     <string name="theme_dialog_title">Choose theme</string>
