@@ -28,10 +28,61 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import androidx.core.content.ContextCompat
 import androidx.work.WorkManager
+import com.google.android.material.snackbar.Snackbar
+import com.google.android.play.core.appupdate.AppUpdateManager
+import com.google.android.play.core.appupdate.AppUpdateManagerFactory
+import com.google.android.play.core.appupdate.AppUpdateOptions
+import com.google.android.play.core.install.InstallStateUpdatedListener
+import com.google.android.play.core.install.model.AppUpdateType
+import com.google.android.play.core.install.model.InstallStatus
+import com.google.android.play.core.install.model.UpdateAvailability
+import androidx.activity.result.contract.ActivityResultContracts
 import com.bustime.app.data.sync.DataSyncWorker
 import com.bustime.app.utils.Constants
 
 class HomeActivity : AppCompatActivity() {
+
+    // Google Play In-App Update (flexible). Works only for Play-installed builds; silently does nothing otherwise.
+    private var appUpdateManager: AppUpdateManager? = null
+    private var updateListenerRegistered = false
+    private var lastUpdateCheckAt = 0L
+    private val updateLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { }
+    private val installListener = InstallStateUpdatedListener { state ->
+        if (state.installStatus() == InstallStatus.DOWNLOADED) showUpdateReadySnackbar()
+    }
+
+    private fun checkPlayUpdate() {
+        try {
+            val now = System.currentTimeMillis()
+            val mgr = appUpdateManager ?: AppUpdateManagerFactory.create(this).also { appUpdateManager = it }
+            mgr.appUpdateInfo.addOnSuccessListener { info ->
+                if (isFinishing || isDestroyed) return@addOnSuccessListener
+                if (info.installStatus() == InstallStatus.DOWNLOADED) {
+                    showUpdateReadySnackbar(); return@addOnSuccessListener
+                }
+                if (now - lastUpdateCheckAt < 6 * 60 * 60 * 1000L) return@addOnSuccessListener
+                if (info.updateAvailability() == UpdateAvailability.UPDATE_AVAILABLE &&
+                    info.isUpdateTypeAllowed(AppUpdateType.FLEXIBLE)) {
+                    lastUpdateCheckAt = now
+                    if (!updateListenerRegistered) { mgr.registerListener(installListener); updateListenerRegistered = true }
+                    mgr.startUpdateFlowForResult(info, updateLauncher, AppUpdateOptions.newBuilder(AppUpdateType.FLEXIBLE).build())
+                }
+            }
+        } catch (_: Exception) { }
+    }
+
+    private fun showUpdateReadySnackbar() {
+        try {
+            Snackbar.make(findViewById(android.R.id.content), getString(R.string.update_downloaded), Snackbar.LENGTH_INDEFINITE)
+                .setAction(getString(R.string.update_restart)) { appUpdateManager?.completeUpdate() }
+                .show()
+        } catch (_: Exception) { }
+    }
+
+    override fun onDestroy() {
+        if (updateListenerRegistered) { appUpdateManager?.unregisterListener(installListener); updateListenerRegistered = false }
+        super.onDestroy()
+    }
 
     private var syncReceiverRegistered = false
     private var foregroundSyncJob: Job? = null
@@ -121,6 +172,7 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        checkPlayUpdate()
         // One automatic sync when the app opens (or comes back after a while). No polling loop and no
         // background work; later updates come from the Refresh button. Apply deltas silently and redraw
         // only when records changed. lastAutoSyncAt is set only after the sync finishes, so a sync cut

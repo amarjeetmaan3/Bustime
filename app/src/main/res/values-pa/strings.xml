@@ -306,4 +306,6 @@
     <string name="search_route_legend_nearby_label">ਨੇੜਲਾ ਸਟਾਪ (ਸਮਾਂ ਸਮੇਤ)</string>
     <string name="route_strip_your_from">ਤੁਹਾਡਾ From</string>
     <string name="route_strip_your_to">ਤੁਹਾਡਾ To</string>
+    <string name="update_downloaded">ਅੱਪਡੇਟ ਡਾਊਨਲੋਡ ਹੋ ਗਿਆ</string>
+    <string name="update_restart">ਰੀਸਟਾਰਟ</string>
 </resources>

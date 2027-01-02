@@ -306,4 +306,6 @@
     <string name="search_route_legend_nearby_label">पास का स्टॉप (टाइम सहित)</string>
     <string name="route_strip_your_from">आपका From</string>
     <string name="route_strip_your_to">आपका To</string>
+    <string name="update_downloaded">अपडेट डाउनलोड हो गया</string>
+    <string name="update_restart">रीस्टार्ट</string>
 </resources>
