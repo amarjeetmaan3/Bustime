@@ -276,6 +276,7 @@ class SearchActivity : AppCompatActivity() {
 
             adapter.submit(shown)
             val first = glowIndexes.minOrNull()
+            val last = glowIndexes.maxOrNull()
             val initialAnchor = if (first != null && first >= 2) first - 1 else 0
             if (initialAnchor > 0) {
                 recycler.post {
@@ -287,9 +288,24 @@ class SearchActivity : AppCompatActivity() {
             tvEmpty.visibility = if (shown.isEmpty()) View.VISIBLE else View.GONE
             tvLegend.visibility = if (shown.isEmpty()) View.GONE else View.VISIBLE
             if (shown.isNotEmpty()) {
-                AdMobAdsManager.loadNativeAds(this@SearchActivity, shown.size, initialAnchor) { nativeAds, _ ->
+                AdMobAdsManager.loadNativeAds(
+                    this@SearchActivity,
+                    shown.size,
+                    initialAnchor,
+                    first,
+                    last
+                ) { nativeAds, _ ->
                     if (!isFinishing && !isDestroyed && nativeAds.isNotEmpty()) {
+                        val lm = recycler.layoutManager as? LinearLayoutManager
+                        val visiblePos = lm?.findFirstVisibleItemPosition() ?: RecyclerView.NO_POSITION
+                        val visibleTop = if (visiblePos >= 0) lm?.findViewByPosition(visiblePos)?.top ?: 0 else 0
                         adapter.submit(shown, nativeAds)
+                        if (visiblePos >= 0 && lm != null) {
+                            val adsBefore = nativeAds.count { it.first <= visiblePos }
+                            if (adsBefore > 0) {
+                                lm.scrollToPositionWithOffset(visiblePos + adsBefore, visibleTop)
+                            }
+                        }
                     }
                 }
             }

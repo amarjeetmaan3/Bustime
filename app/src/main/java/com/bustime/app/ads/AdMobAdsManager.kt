@@ -368,20 +368,68 @@ object AdMobAdsManager {
         }
     }
 
-    /** Loads up to 5 native ads spaced by busEvery starting from [startIndex] (the opening scroll position). */
+    private const val MAX_RESULTS_NATIVE_ADS = 5
+
+    /**
+     * Computes deterministic native-ad insertion indices (in bus-item coordinates).
+     * When glowing cards exist:
+     * - Places the first ad strictly after [glowEndIndex] (never above or between glowing cards).
+     * - Spaces additional downward ads every [busEvery] buses.
+     * - If fewer than [MAX_RESULTS_NATIVE_ADS] fit below (e.g. evening near end of list), places
+     *   remaining slots upward among earlier buses (at least [busEvery] above [glowStartIndex]).
+     * When no cards glow, falls back to spacing every [busEvery] buses from [startIndex].
+     */
+    private fun computeNativeAdSlots(
+        resultCount: Int,
+        busEvery: Int,
+        startIndex: Int,
+        glowStartIndex: Int?,
+        glowEndIndex: Int?
+    ): List<Int> {
+        if (resultCount <= 0) return emptyList()
+        val step = busEvery.coerceAtLeast(1)
+        if (glowStartIndex != null && glowEndIndex != null &&
+            glowStartIndex in 0 until resultCount && glowEndIndex in glowStartIndex until resultCount
+        ) {
+            val slots = mutableListOf<Int>()
+            var pos = glowEndIndex + 1
+            while (pos <= resultCount && slots.size < MAX_RESULTS_NATIVE_ADS) {
+                slots.add(pos)
+                pos += step
+            }
+            // If near the end of the day's list, fill remaining slots upward in earlier buses.
+            var upPos = glowStartIndex - step
+            while (upPos > 0 && slots.size < MAX_RESULTS_NATIVE_ADS) {
+                slots.add(upPos)
+                upPos -= step
+            }
+            return slots.sorted()
+        }
+        val effectiveStart = startIndex.coerceIn(0, resultCount)
+        val remaining = resultCount - effectiveStart
+        if (remaining < step) return emptyList()
+        val count = (remaining / step).coerceIn(1, MAX_RESULTS_NATIVE_ADS)
+        return List(count) { index -> effectiveStart + (index + 1) * step }
+    }
+
+    /**
+     * Loads up to 5 native ads. When glowing cards are supplied, the first ad always appears
+     * immediately after the last glowing card (never interrupting glowing cards).
+     */
     fun loadNativeAds(
         context: Context,
         resultCount: Int,
         startIndex: Int = 0,
+        glowStartIndex: Int? = null,
+        glowEndIndex: Int? = null,
         callback: (List<Pair<Int, NativeAd>>, AdConfig) -> Unit
     ) {
         if (context !is Activity) { callback(emptyList(), AdConfig()); return }
         refresh(context) { config ->
             val unit = unitOrTest(context, config.nativeUnitId, TEST_NATIVE)
-            val effectiveStart = startIndex.coerceIn(0, resultCount)
-            val remaining = resultCount - effectiveStart
+            val slots = computeNativeAdSlots(resultCount, config.busEvery, startIndex, glowStartIndex, glowEndIndex)
             if (!config.nativeEnabled || !config.resultsNativeEnabled || unit == null ||
-                remaining < config.busEvery || gone(context)) {
+                slots.isEmpty() || gone(context)) {
                 callback(emptyList(), config)
                 return@refresh
             }
@@ -390,15 +438,13 @@ object AdMobAdsManager {
                     callback(emptyList(), config)
                     return@prepare
                 }
-                val adCount = (remaining / config.busEvery).coerceIn(1, 5)
                 val loaded = mutableListOf<Pair<Int, NativeAd>>()
                 var completed = 0
                 fun finishOne() {
                     completed++
-                    if (completed == adCount) callback(loaded.sortedBy { it.first }.toList(), config)
+                    if (completed == slots.size) callback(loaded.sortedBy { it.first }.toList(), config)
                 }
-                repeat(adCount) { index ->
-                    val slot = effectiveStart + (index + 1) * config.busEvery
+                for (slot in slots) {
                     try {
                         AdLoader.Builder(context, unit)
                             .forNativeAd { ad ->
