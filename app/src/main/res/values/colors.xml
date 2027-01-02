@@ -21,8 +21,8 @@
     <color name="surface">#FFFFFF</color>
     <color name="surfaceVariant">#EDE7DC</color>
     <color name="surfaceElevated">#FFFFFF</color>
-    <color name="cardStroke">#D5CBBF</color>
-    <color name="divider">#E6DFD4</color>
+    <color name="cardStroke">#B5AA9B</color>
+    <color name="divider">#CBBFAD</color>
 
     <!-- Hero Gradient -->
     <color name="heroStart">#0C2038</color>
